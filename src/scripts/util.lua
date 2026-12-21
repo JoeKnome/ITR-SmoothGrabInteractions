@@ -1,0 +1,98 @@
+--[[
+  Small guarded helpers for UE4SS objects. Every UObject access is wrapped in
+  pcall: on UE4SS 3.0.1 a bad access can hard-error the whole mod.
+]]
+
+local Util = {}
+
+--- Call fn under pcall and return its first result, or nil on error.
+--- @param fn function code that may touch UObjects
+--- @return any|nil
+function Util.try(fn)
+    local ok, v = pcall(fn)
+    if ok then
+        return v
+    end
+    return nil
+end
+
+--- Whether a value is a live UObject (userdata that reports IsValid()).
+--- @param obj any value to check
+--- @return boolean
+function Util.isValid(obj)
+    if type(obj) ~= "userdata" then
+        return false
+    end
+    local ok, valid = pcall(function()
+        return obj:IsValid()
+    end)
+    return ok and valid == true
+end
+
+--- Unwrap a hook param (RemoteUnrealParam) with :get(); nil on failure.
+--- @param param any hook parameter
+--- @return any|nil
+function Util.unwrap(param)
+    if param == nil then
+        return nil
+    end
+    local ok, v = pcall(function()
+        return param:get()
+    end)
+    if ok then
+        return v
+    end
+    return nil
+end
+
+--- Object name (FName) of a UObject, or "?".
+--- @param obj any UObject
+--- @return string
+function Util.name(obj)
+    return Util.try(function() return obj:GetFName():ToString() end) or "?"
+end
+
+--- Short class name of a UObject (e.g. "BP_Door_C"), or nil.
+--- @param obj any UObject
+--- @return string|nil
+function Util.className(obj)
+    return Util.try(function() return obj:GetClass():GetFName():ToString() end)
+end
+
+--- Full name of a UObject's class ("BlueprintGeneratedClass /Game/....X_C"), or nil.
+--- @param obj any UObject
+--- @return string|nil
+function Util.classFullName(obj)
+    return Util.try(function() return obj:GetClass():GetFullName() end)
+end
+
+--- Stable identity of an object while it lives: its address, else its full name.
+--- @param obj any UObject
+--- @return any|nil
+function Util.key(obj)
+    local addr = Util.try(function() return obj:GetAddress() end)
+    if addr ~= nil then
+        return addr
+    end
+    return Util.try(function() return obj:GetFullName() end)
+end
+
+--- Format a value compactly for logs: numbers with 4 significant digits,
+--- booleans as true/false, strings as is, anything else as "?".
+--- @param v any
+--- @return string
+function Util.fmt(v)
+    local t = type(v)
+    if t == "number" then
+        if v == math.floor(v) and math.abs(v) < 1e15 then
+            return string.format("%d", v)
+        end
+        return string.format("%.4g", v)
+    end
+    if t == "boolean" or t == "string" then
+        return tostring(v)
+    end
+    return "?"
+end
+
+return Util
