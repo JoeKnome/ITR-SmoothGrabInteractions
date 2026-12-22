@@ -1,6 +1,6 @@
 # Smooth Grab Interactions — design
 
-Status: **v0.1.8, works in game (runs 7 and 8, 2026-12-22), not yet released.** Grip tuning plus switching off the game's arm-length check while a handle is held (§3, run 6). Spec: `docs/superpowers/specs/2026-12-21-smooth-grab-interactions.md`. Plan: `docs/superpowers/plans/2026-12-21-smooth-grab-interactions.md`.
+Status: **1.0.0 released 2026-12-22** ([Nexus](https://www.nexusmods.com/intotheradiusvr/mods/617)), checked in game (runs 7 and 8). Grip tuning plus switching off the game's arm-length check while a handle is held (§3, run 6). Spec: `docs/superpowers/specs/2026-12-21-smooth-grab-interactions.md`. Plan: `docs/superpowers/plans/2026-12-21-smooth-grab-interactions.md`.
 Scope: Into the Radius 1 (2.7, UE 4.27), UE4SS 3.0.1 Lua mod. Furniture drawers and cabinet doors (the "special pose" handle grabs). Stash chests are out of scope: their grip is already easy.
 
 ## 1. Goal

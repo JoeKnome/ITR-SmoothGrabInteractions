@@ -21,12 +21,12 @@ Confirm the version number with the user before changing anything. Each step tha
 3. If the player-facing text changed, update `packaging/README.md` and `docs/nexus-description.txt` (Nexus BBCode; title "Smooth Grab Interactions"). Player-facing text, changelog entries included, follows the "Writing for end users" rule in the global `~/.claude/CLAUDE.md`: features and settings, no implementation detail or stipulations.
 4. Run `scripts\Package.ps1`. It fails if the zip would ship a `config.ini` or `config.lua` (the mod creates `config.ini` on first load; shipping one would overwrite player settings on update).
 5. Commit `Release vX.Y.Z` and tag `vX.Y.Z`. Ask before pushing; then `git push origin main --tags`.
-6. Create the GitHub release (ask first): `gh release create vX.Y.Z --title "Smooth Grab Interactions X.Y.Z" --notes "<changelog section>"`. The `release` workflow attaches the zip, uploads it to Nexus as a new version of the main file (`NEXUS_FILE_ID`; archiving the previous version and setting the page version), and posts the notes as the Nexus changelog, one entry per line with the `- ` bullets stripped.
+6. Create the GitHub release (ask first): `gh release create vX.Y.Z --title "Smooth Grab Interactions X.Y.Z" --notes "<changelog section>"`. The `release` workflow attaches the zip, uploads it to Nexus as a new version of file 8666871 (`NEXUS_FILE_ID`; archiving the previous version and setting the page version), and posts the notes as the Nexus changelog, one entry per line with the `- ` bullets stripped.
    Never re-run a release run whose Nexus upload step already logged "Mod file version created": it would upload the version twice. Fix the changelog by hand on Nexus instead (Manage > Documentation > Add changelog).
    When the log says "Changelog added successfully", the entry exists even if Manage > Documentation and the public Changelogs list don't show it yet (seen on LootMap 2.0.0: still hidden after 5 minutes). Don't add it again by hand: Nexus merges a second entry for the same version into the first, doubling every line.
 7. Watch the run: `gh run watch` (or `gh run list --workflow release`). Report the result and the Nexus file link.
 
-## First release only (not done yet)
+## First release only (done for 1.0.0: page https://www.nexusmods.com/intotheradiusvr/mods/617, Unique Mod ID 18408229831273, file 8666871)
 
 The Nexus Upload API updates an existing mod page; it doesn't create one. For the first release:
 

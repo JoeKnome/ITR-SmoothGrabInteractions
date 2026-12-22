@@ -2,7 +2,7 @@
 
 A UE4SS Lua mod for **Into the Radius 1** that makes drawer and cabinet door handles easy to grab, hard to lose and effortless to pull. It replaces no game assets, so it works alongside pak mods. Stash chests are unchanged.
 
-**Status:** works in game (v0.1.8), not yet released.
+**Status:** released, [Nexus Mods page](https://www.nexusmods.com/intotheradiusvr/mods/617).
 
 Player instructions: [`packaging/README.md`](packaging/README.md). How it works and what was tested in game: [`docs/design.md`](docs/design.md). Development setup: [`docs/dev-setup.md`](docs/dev-setup.md).
 

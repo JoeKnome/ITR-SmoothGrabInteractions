@@ -4,7 +4,7 @@ UE4SS Lua mod for **Into the Radius 1 (v2.7)** that makes furniture drawers and 
 
 ## Naming
 
-- Identifier form `SmoothGrabInteractions`: LuaMods folder, `mods.txt` key, zip name, log tag `[SmoothGrabInteractions]`, GitHub repo `JoeKnome/ITR-SmoothGrabInteractions`, Lua/PowerShell identifiers.
+- Identifier form `SmoothGrabInteractions`: LuaMods folder, `mods.txt` key, zip name, log tag `[SmoothGrabInteractions]`, GitHub repo `JoeKnome/ITR-SmoothGrabInteractions`, Nexus https://www.nexusmods.com/intotheradiusvr/mods/617, Lua/PowerShell identifiers.
 - Human-readable form **Smooth Grab Interactions** (with spaces) everywhere a person reads the name: README titles, Nexus title and description, release names, changelog prose, in-game load message text.
 
 ## Commands (PowerShell, from repo root)

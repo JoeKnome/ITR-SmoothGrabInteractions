@@ -1,15 +1,15 @@
 # Build the mod zip on every published GitHub release, attach it to the release,
 # and (once configured) upload it to Nexus Mods as a new version of the main file
-# on its Nexus Mods page (not created yet).
+# on https://www.nexusmods.com/intotheradiusvr/mods/617.
 #
 # The upload action can only add versions to a file that already exists, so the
 # first file is uploaded by hand on Nexus. Then, in GitHub:
 #   Settings > Secrets and variables > Actions
 #     secret   NEXUSMODS_API_KEY  (https://www.nexusmods.com/settings/api-keys)
-#     variable NEXUS_MOD_ID       the "Unique Mod ID" in that same Advanced view,
-#                                 not the number in the page URL (the changelog
-#                                 call returns 404 with that one)
-#     variable NEXUS_FILE_ID      (mod page Files tab, tick "Advanced")
+#     variable NEXUS_MOD_ID       the "Unique Mod ID" in that same Advanced view
+#                                 (18408229831273), not the 617 in the page URL;
+#                                 the changelog call returns 404 with 617
+#     variable NEXUS_FILE_ID      (mod page Files tab, tick "Advanced"; 8666871)
 # Until NEXUS_FILE_ID is set, the Nexus step is skipped.
 #
 # Nexus-Mods/upload-action is in beta and has renamed inputs before (beta.8).
