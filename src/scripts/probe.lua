@@ -4,7 +4,7 @@
   Answers the open questions in docs/design.md: which classes furniture
   doors and drawers really are, what their grip settings are before and after
   tuning, which grip the hand gets, how far the hand had drifted when the
-  grip let go, and (with probePoses) the hand-pose entry distance.
+  grip let go, and (with probePoses) whether the handle has a hand pose.
 
   Every line goes to the console with "probe " in front and to probe.log in
   the mod folder, flushed per line, so a crash still leaves the last step.
@@ -315,8 +315,8 @@ local function handsConfig()
     return nil
 end
 
---- Read the hand-pose entry distance for an actor and its StaticMesh
---- (probePoses only, once per class). Calls UPlayerHandsConfig UFunctions;
+--- Check whether an actor and its StaticMesh have a hand pose (probePoses
+--- only, once per class). Calls UPlayerHandsConfig:HaveHandsPoseForObject;
 --- on UE4SS 3.0.1 a failing UFunction call ends the whole callback, so this
 --- runs last in OnGrip.
 --- @param actor any door or drawer
@@ -343,16 +343,9 @@ local function readPoses(actor, className)
         Probe.line("  pose check %s", t.label)
         local have = cfg:HaveHandsPoseForObject(0, t.obj)
         Probe.line("  %s has primary pose: %s", t.label, tostring(have))
-        if have == true then
-            local p = cfg:GetHandsPoseForObject(0, t.obj)
-            Probe.line("  %s pose: geometry=%s number=%s component=%s right.MaxDistanceForGrip=%s left.MaxDistanceForGrip=%s",
-                t.label,
-                Util.fmt(Tuning.readPath(p, { "GeometryType" })),
-                Util.fmt(Tuning.readPath(p, { "PoseNumber" })),
-                Util.try(function() return p.StaticMeshComponentName:ToString() end) or "?",
-                Util.fmt(Tuning.readPath(p, { "Right", "HandPoseConditions", "MaxDistanceForGrip" })),
-                Util.fmt(Tuning.readPath(p, { "Left", "HandPoseConditions", "MaxDistanceForGrip" })))
-        end
+        -- Never call GetHandsPoseForObject: on UE4SS 3.0.1 converting its
+        -- returned FPRHandPoseInfosPair (maps, splines) hard-crashed the game
+        -- on the first grip (run 2, v0.1.1).
     end
 end
 

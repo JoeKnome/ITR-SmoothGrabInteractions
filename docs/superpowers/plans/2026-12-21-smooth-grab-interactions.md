@@ -18,7 +18,7 @@ Spec: `docs/superpowers/specs/2026-12-21-smooth-grab-interactions.md`. Design: `
   2. Grab and pull open 3 or 4 cabinet doors and 3 or 4 drawers, some carefully, some sloppily (hand off-angle, pulling fast or sideways). Note how it feels versus vanilla.
   3. Grab one and walk away while holding it, then let go: check nothing gets stuck or flung.
   4. Send `probe.log` (in `LuaMods\SmoothGrabInteractions`) or let Claude read it and `UE4SS.log`.
-  5. If the game crashes on the first grab, set `probePoses = false` in the deployed `config.ini` and repeat step 2.
+  5. If the game crashes on the first grab, set `probe = false` in the deployed `config.ini` and repeat step 2 to tell the probe apart from the tuning.
 - [ ] Task 8: From the log, answer the open questions in `docs/design.md` §4, record the results in §5, and pick the next step: tune the defaults, add drawer support if `BP_Box_C` differs, or prototype entry tolerance (hand-pose distance from Lua, or a small pak).
 
 ## Later

@@ -34,7 +34,7 @@ UE4SS Lua, same template as Longer Oil Spray and Fine Detail View.
 - Per class, post-hooks on `ReceiveBeginPlay` (tune the new actor), `OnGrip` (tune if BeginPlay was missed, then probe) and `OnGripRelease` (probe). On attach, every actor of the class already in the level is tuned (sweep).
 - Tuning (`tuning.lua`, pure): each field in `VRGripInterfaceSettings` is scaled by one of three player multipliers. `gripHold` (default 4, 0 = never lets go) scales `ConstraintBreakDistance`. `pullStrength` (default 4) scales `ConstraintStiffness` and `ConstraintDamping`. `grabReach` (default 2) scales `PrimarySlotRange`. A registry keyed by actor address remembers what was written, so re-tuning never compounds; a write that doesn't read back is reported and forgotten.
 - Writes are nested struct field writes (`actor.VRGripInterfaceSettings.ConstraintStiffness = v`), read back to verify.
-- `probe.lua` (dev only, `probe = true`): describes each class once (class chain, own properties via `ForEachProperty`, grip settings, components with grip-like fields, mass and damping), reports furniture-like classes seen at spawn, logs every grip (grip info, the player's selected grip target, grab sphere radii) and release (hold time, hand drift `GripDistance`, door or drawer movement). With `probePoses = true` it also reads the hand-pose entry distance once per class (UFunction calls, last in the callback). Lines also go to `probe.log`, flushed per line.
+- `probe.lua` (dev only, `probe = true`): describes each class once (class chain, own properties via `ForEachProperty`, grip settings, components with grip-like fields, mass and damping), reports furniture-like classes seen at spawn, logs every grip (grip info, the player's selected grip target, grab sphere radii) and release (hold time, hand drift `GripDistance`, door or drawer movement). With `probePoses = true` it also checks once per class whether the handle has a hand pose (`HaveHandsPoseForObject`, last in the callback). It never calls `GetHandsPoseForObject`, which crashed the game (run 2). Lines also go to `probe.log`, flushed per line.
 
 Rejected or deferred:
 
@@ -51,7 +51,7 @@ Rejected or deferred:
 2. ~~Do the nested struct writes stick?~~ Yes (run 1).
 3. ~~Does the tuned stiffness reach the grip?~~ Yes (run 1).
 4. Is the grip drop caused by `ConstraintBreakDistance` (release `drift` close to `breakDistance` on unwanted drops)?
-5. ~~Is the door grip a slot grip?~~ Yes (run 1). What is the pose's `MaxDistanceForGrip`?
+5. ~~Is the door grip a slot grip?~~ Yes (run 1). The door has a hand pose (run 2). Its `MaxDistanceForGrip` can't be read through `GetHandsPoseForObject` (crash, run 2); open.
 6. Does it feel better: easier to grab, holds while pulling, opens with little effort? Any side effects (doors flinging, hands stuck)?
 
 ## 5. Probe results
@@ -72,3 +72,11 @@ What the run did answer:
 - The door grip is a **slot grip** (`bIsSlotGrip=true`, collision type 6).
 - All 6 hooks (3 per class) attached; furniture was tuned at BeginPlay.
 - Another installed Lua mod, `PoseItemFree`, hooks `BPA_BaseItem_C:OnGripRelease` (items only, not furniture).
+
+### Run 2 (v0.1.1, 2026-12-22): hard crash in the hand-pose step
+
+Joey grabbed a cabinet door handle again; the game crashed on the first grab. No crash report was written this time.
+
+- `probe.log` got past every v0.1.1 fix: the `grip` line, both `selected` lines (the empty hand logged as `object=?` without touching it), `grab spheres: right=6 left=6`, `step poses BP_Door_C`, `PlayerHandsConfig DA_PlayerHandsConfig`, `pose check actor`, `actor has primary pose: true`. It stops there.
+- Cause: the next call, `UPlayerHandsConfig:GetHandsPoseForObject(0, actor)`, returns `FPRHandPoseInfosPair` (nested structs with maps and splines). UE4SS 3.0.1 crashes converting it. Fixed in v0.1.2: the probe only calls `HaveHandsPoseForObject` (safe, returned `true`). `tests/test_hooks.lua` fails if `GetHandsPoseForObject` is called.
+- Answered: cabinet doors have a primary hand pose. Tuning wrote 20->80, 500->2000, 200->800, 50->100 on doors and drawers again.

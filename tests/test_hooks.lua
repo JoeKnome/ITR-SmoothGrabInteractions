@@ -102,8 +102,19 @@ function FindFirstOf(name)
     if name == "BP_PRPlayerCharacter_IKv4_C" then return player end
     return nil
 end
+-- The hand-pose data asset. HaveHandsPoseForObject is safe on UE4SS 3.0.1;
+-- GetHandsPoseForObject returns a big struct (maps, splines) and crashed the
+-- game (run 2), so here it records that it was called.
+local poseStructCalls = 0
+local handsConfig = {
+    GetFullName = function() return "PlayerHandsConfig /Game/ITR/DA_PlayerHandsConfig.DA_PlayerHandsConfig" end,
+    GetFName = function() return fname("DA_PlayerHandsConfig") end,
+    HaveHandsPoseForObject = function() return true end,
+    GetHandsPoseForObject = function() poseStructCalls = poseStructCalls + 1; return {} end,
+}
 function FindAllOf(name)
     if name == "BP_Door_C" then return levelDoors end
+    if name == "PlayerHandsConfig" then return { handsConfig } end
     return nil
 end
 
@@ -116,7 +127,7 @@ end
 
 -- Dev config with probe on.
 local f = assert(io.open(scratch .. "/config.ini", "wb"))
-f:write("gripHold = 4\npullStrength = 2\ngrabReach = 3\ndebugLogs = true\nprobe = true\nprobePoses = false\n")
+f:write("gripHold = 4\npullStrength = 2\ngrabReach = 3\ndebugLogs = true\nprobe = true\nprobePoses = true\n")
 f:close()
 
 dofile(scripts .. "/main.lua")
@@ -159,5 +170,7 @@ assert(log:find("grip BP_Door_C", 1, true), "probe logged the grip")
 assert(log:find("release BP_Door_C", 1, true) and log:find("rot 0.0/45.0/0.0", 1, true), "probe logged the release and rotation")
 assert(log:find("selected Left: object=? primitive=- trigger=-", 1, true), "empty hand logged without touching its null target")
 assert(log:find("grab spheres: right=8 left=?", 1, true), "null grab sphere not read")
+assert(log:find("actor has primary pose: true", 1, true), "pose check logged")
+assert(poseStructCalls == 0, "GetHandsPoseForObject was called (crashes the game)")
 assert(#nullTouched == 0, "a null object was touched: " .. table.concat(nullTouched, ","))
 print("PASS: grip_hooks + probe smoke test")
