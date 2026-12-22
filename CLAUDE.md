@@ -40,6 +40,9 @@ These were learned on LootMap (`..\LootMap\docs\exploration\`):
 - Strings: use `:ToString()` on `FString`/`FName`; `tostring()` gives `"FString: 0x..."`.
 - Some hooks crash the game (LootMap: `RecordStashOpen`, `FireOnStashOpened`). Add one hook at a time and test before stacking more.
 - From Fine Detail View: on 3.0.1 a failed UFunction call ends the whole Lua callback even inside `pcall`; UFunction calls must get every parameter, out params included; struct parameters can't be passed as userdata read from a property (pass a Lua table); never call `ExecuteInGameThread` inside an `ExecuteInGameThread` callback; `ExecuteWithDelay` callbacks can run many seconds late, so do UI or tuning work inside the game's own hooks.
+- A null UObject field (an empty object reference, such as the grip target of an empty hand) comes back as a userdata. Any method call or property read on it (`GetFName`, `.Field`) dereferences null and hard-crashes the game; `pcall` doesn't help. Check `Util.isValid` before touching any object you didn't just get from a hook's own context (v0.1.0 crash, 2026-12-22).
+- The player Blueprint rewrites the hand-distance limits (`MaxHandDistanceInGrip`, `MaxHandDistance`, `bCanUseDistanceHandLimits`) every tick from the arm length setting and the console variable `cm.EnableArmLengthSettings`, right before its reach check. Change the inputs (the console variable), not those fields. Its logic can be read: extract with repak, then `UAssetGUI tojson <asset> <out> VER_UE4_27` (design.md run 6).
+- Don't call UFunctions that return big structs with maps or splines: `UPlayerHandsConfig:GetHandsPoseForObject` (returns `FPRHandPoseInfosPair`) hard-crashed the game with no crash report (v0.1.1, 2026-12-22). `HaveHandsPoseForObject` (bool) is fine.
 - From Longer Oil Spray: a Blueprint calling a native function with an out bool can make a native hook's callback never run (`push_boolproperty ... nullptr`).
 
 ## Verifying changes
@@ -49,4 +52,5 @@ Claude can run the tests, deploy and read logs, but only the user can play the g
 ## Workflow
 
 - New features: use the Superpowers flow (brainstorm, then a spec in `docs/superpowers/specs/`, a plan in `docs/superpowers/plans/`, then execute). Small fixes can skip it.
+- Branches: commit to a working branch, never open a GitHub pull request. Merge to `main` locally only after the in-game check passes and Joey approves in chat (`.claude/rules/git-workflow.md`).
 - Releases: use the `release` skill.

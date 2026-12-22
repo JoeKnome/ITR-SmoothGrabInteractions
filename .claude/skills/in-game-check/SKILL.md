@@ -11,7 +11,7 @@ Only the user can play (VR), so this is a hand-off loop. Joey is often away from
 2. Find the logs: resolve LuaMods from `local.paths.psd1`; `UE4SS.log` is `<LuaMods>\..\UE4SS.log` and the probe writes `<LuaMods>\SmoothGrabInteractions\probe.log` (rewritten each session). Note the current size or last line of `UE4SS.log` so you read only new output.
 3. Ask for **concrete actions** and what to report. Example for the probe: "Load a save in a zone with furniture. Grab and pull open three cabinet doors and three drawers, some carefully and some sloppily (hand off-angle, pulling fast). Grab one and walk away before letting go. Tell me how it felt and when you're done."
 4. Read `probe.log` and the new `[SmoothGrabInteractions]` lines of `UE4SS.log` (also any Lua errors near them).
-5. Report what the logs show against what was expected, say plainly whether the check passed, and record findings under Probe results in `docs/design.md`. If it didn't pass, propose the next experiment rather than guessing a fix.
+5. Report what the logs show against what was expected, say plainly whether the check passed, and record findings under Probe results in `docs/design.md`. If it didn't pass, propose the next experiment rather than guessing a fix. If the feature passed and runs stably, ask Joey in chat to approve merging the working branch to `main` (local squash merge, no GitHub pull request; see `.claude/rules/git-workflow.md`).
 
 ## Reading the probe
 
@@ -22,4 +22,7 @@ Only the user can play (VR), so this is a hand-off loop. Joey is often away from
 - `<class> has no VRGripInterfaceSettings`: that class needs another tuning path (see its `describe` block).
 - `grip <actor> by <hand> | info: ... Stiffness=...`: Stiffness/Damping here should equal the tuned values; `bIsSlotGrip` says whether it was the posed grip. `selected Right/Left` is the player's chosen grip target. `grab spheres` are the hand grab radii.
 - `release <actor> ... after Ts | drift=D breakDistance=B`: a release the player didn't ask for with D near B means the break distance dropped the grip. `moved loc/rot` is how far the door or drawer moved during the grip.
-- `step poses <class>` (probePoses): `MaxDistanceForGrip` of the handle pose. If the log stops right after `pose check`, that UFunction call failed or crashed: set `probePoses = false`.
+- `grip ... | since last release Ns`: time since this actor was last let go. A short gap after a one-frame release means the game (or the player) re-gripped at once.
+- `controller:` / `hands:` / `overlap Right/Left:` (at grip and release): the motion controller's hand-distance limit (`MaxHandDistanceInGrip`, `bCanUseDistanceHandLimits`, `LastGripRootLocation`), the player's hand flags (`RightHandStick`, `RGripPressed`, `HandPoseRight`) and each hand's overlap grip target. Compare one-frame releases (`after 0.0xs`, drift 0) with grips that held.
+- `arm switch on: cvar=... armLength=...` / `arm switch off: ...`: the console variable `cm.EnableArmLengthSettings` around a door or drawer hold. `cvar=true` at grip means the game's reach check is off; the release `controller:` line should then show `bCanUseDistanceHandLimits=false`. `(restored)` means the game had changed the arm length setting during the hold and the mod put it back.
+- `step poses <class>` (probePoses): whether the actor and its mesh have a hand pose. The pose struct itself (`GetHandsPoseForObject`) is never read: it crashed the game (run 2).

@@ -4,7 +4,7 @@
   Answers the open questions in docs/design.md: which classes furniture
   doors and drawers really are, what their grip settings are before and after
   tuning, which grip the hand gets, how far the hand had drifted when the
-  grip let go, and (with probePoses) the hand-pose entry distance.
+  grip let go, and (with probePoses) whether the handle has a hand pose.
 
   Every line goes to the console with "probe " in front and to probe.log in
   the mod folder, flushed per line, so a crash still leaves the last step.
@@ -87,6 +87,18 @@ local posesRead = {}
 --- Per-actor state at grip time, by actor key.
 --- @type table<any, { time: number|nil, loc: table|nil, rot: table|nil }>
 local grips = {}
+
+--- Game time of the last release per actor key, to spot the game re-gripping
+--- right after a one-frame drop.
+--- @type table<string, number>
+local lastRelease = {}
+
+--- Motion controller fields that may drop a grip (hand too far from it).
+local CONTROLLER_FIELDS = { "MaxHandDistanceInGrip", "bCanUseDistanceHandLimits" }
+
+--- Player fields about the hand state.
+local PLAYER_HAND_FIELDS = { "MaxHandDistance", "RightHandStick", "LeftHandStick", "RGripPressed", "LGripPressed",
+    "HandPoseRight", "HandPoseLeft" }
 
 --- Turn the probe on or off for this session and open probe.log.
 --- @param cfg ModConfig merged config
@@ -171,7 +183,7 @@ end
 --- has no ForEachProperty.
 --- @param obj any UObject instance
 --- @return string[] lines
---- @return any[] components object-valued properties that are live UObjects, as { name, obj }
+--- @return any[] components ObjectProperty values that are live UObjects, as { name, obj }
 local function ownProperties(obj)
     local lines, objects = {}, {}
     local cls = Util.try(function() return obj:GetClass() end)
@@ -184,7 +196,7 @@ local function ownProperties(obj)
             local ptype = Util.try(function() return prop:GetClass():GetFName():ToString() end) or "?"
             local value = Util.try(function() return obj[name] end)
             local shown
-            if type(value) == "userdata" and Util.isValid(value) then
+            if ptype == "ObjectProperty" and Util.isValid(value) then
                 shown = Util.className(value) or "?"
                 table.insert(objects, { name = name, obj = value })
             else
@@ -208,6 +220,17 @@ function Probe.candidate(obj, className)
     candidates[className] = true
     candidateCount = candidateCount + 1
     Probe.line("class %s | %s | %s", className, superChain(obj), tostring(Util.classFullName(obj)))
+end
+
+--- True when a component is a primitive with a physics body, so GetMass
+--- exists on it. Calling a UFunction an object doesn't have ends the whole
+--- callback on UE4SS 3.0.1 (run 3: GetMass on an AudioComponent).
+--- @param comp any valid component
+--- @return boolean
+local function hasBody(comp)
+    local cls = Util.className(comp) or ""
+    return cls:match("MeshComponent$") ~= nil or cls == "BoxComponent" or cls == "SphereComponent"
+        or cls == "CapsuleComponent"
 end
 
 --- Describe one actor of a class in full (once per class): class chain, own
@@ -236,7 +259,10 @@ function Probe.describe(actor, className, reason)
 
     for _, entry in ipairs(objects) do
         local comp = entry.obj
-        local mass = Util.try(function() return comp:GetMass() end)
+        local mass = nil
+        if hasBody(comp) then
+            mass = Util.try(function() return comp:GetMass() end)
+        end
         Probe.line("  component %s (%s): %s mass=%s linDamp=%s angDamp=%s", entry.name, Util.className(comp) or "?",
             fieldsFor(comp, COMPONENT_GRIP_FIELDS), Util.fmt(mass),
             Util.fmt(Tuning.readPath(comp, { "BodyInstance", "LinearDamping" })),
@@ -289,12 +315,47 @@ end
 
 --- The player character, if one exists.
 --- @return any|nil
-local function player()
-    local p = Util.try(function() return FindFirstOf("BP_PRPlayerCharacter_IKv4_C") end)
-    if Util.isValid(p) then
-        return p
+local player = Util.cached(function()
+    return Util.try(function() return FindFirstOf("BP_PRPlayerCharacter_IKv4_C") end)
+end)
+
+--- "X/Y/Z" of a vector field, or "?".
+--- @param obj any UObject or struct
+--- @param field string FVector field name
+--- @return string
+local function vec(obj, field)
+    local v = Util.try(function()
+        local f = obj[field]
+        return string.format("%.1f/%.1f/%.1f", f.X, f.Y, f.Z)
+    end)
+    return v or "?"
+end
+
+--- One line of hand state at grip or release: controller distance limits,
+--- the player's hand flags, and the overlap grip target of each hand.
+--- Property reads only; object names go through Util.name (validity-checked).
+--- @param controller any UGripMotionControllerComponent (unwrapped, from the hook)
+--- @return nil
+local function handState(controller)
+    local ctl = "?"
+    if Util.isValid(controller) then
+        ctl = fieldsFor(controller, CONTROLLER_FIELDS) .. " LastGripRootLocation=" .. vec(controller, "LastGripRootLocation")
     end
-    return nil
+    Probe.line("  controller: %s", ctl)
+    local p = player()
+    if not p then
+        return
+    end
+    Probe.line("  hands: %s inRight=%s inLeft=%s", fieldsFor(p, PLAYER_HAND_FIELDS),
+        Util.name(Util.try(function() return p.ObjectInRightHand end)),
+        Util.name(Util.try(function() return p.ObjectInLeftHand end)))
+    for _, side in ipairs({ "Right", "Left" }) do
+        local target = Util.try(function() return p["OverlapGrip" .. side] end)
+        if target ~= nil then
+            Probe.line("  overlap %s: object=%s %s", side,
+                Util.name(Util.try(function() return target.Object end)), fieldsFor(target, OVERLAP_FIELDS))
+        end
+    end
 end
 
 --- The live UPlayerHandsConfig data asset (not the class default), or nil.
@@ -315,8 +376,8 @@ local function handsConfig()
     return nil
 end
 
---- Read the hand-pose entry distance for an actor and its StaticMesh
---- (probePoses only, once per class). Calls UPlayerHandsConfig UFunctions;
+--- Check whether an actor and its StaticMesh have a hand pose (probePoses
+--- only, once per class). Calls UPlayerHandsConfig:HaveHandsPoseForObject;
 --- on UE4SS 3.0.1 a failing UFunction call ends the whole callback, so this
 --- runs last in OnGrip.
 --- @param actor any door or drawer
@@ -343,17 +404,23 @@ local function readPoses(actor, className)
         Probe.line("  pose check %s", t.label)
         local have = cfg:HaveHandsPoseForObject(0, t.obj)
         Probe.line("  %s has primary pose: %s", t.label, tostring(have))
-        if have == true then
-            local p = cfg:GetHandsPoseForObject(0, t.obj)
-            Probe.line("  %s pose: geometry=%s number=%s component=%s right.MaxDistanceForGrip=%s left.MaxDistanceForGrip=%s",
-                t.label,
-                Util.fmt(Tuning.readPath(p, { "GeometryType" })),
-                Util.fmt(Tuning.readPath(p, { "PoseNumber" })),
-                Util.try(function() return p.StaticMeshComponentName:ToString() end) or "?",
-                Util.fmt(Tuning.readPath(p, { "Right", "HandPoseConditions", "MaxDistanceForGrip" })),
-                Util.fmt(Tuning.readPath(p, { "Left", "HandPoseConditions", "MaxDistanceForGrip" })))
-        end
+        -- Never call GetHandsPoseForObject: on UE4SS 3.0.1 converting its
+        -- returned FPRHandPoseInfosPair (maps, splines) hard-crashed the game
+        -- on the first grip (run 2, v0.1.1).
     end
+end
+
+--- Radius of one of the player's grab spheres, read only when the component
+--- is a valid object (a property read on a null object crashes UE4SS 3.0.1).
+--- @param p any player character
+--- @param field string "GrabSphereRight" or "GrabSphereLeft"
+--- @return string formatted radius, or "?"
+local function sphereRadius(p, field)
+    local sphere = Util.try(function() return p[field] end)
+    if not Util.isValid(sphere) then
+        return "?"
+    end
+    return Util.fmt(Util.try(function() return sphere.SphereRadius end))
 end
 
 --- OnGrip: log the grip the hand got and remember the door's position.
@@ -369,12 +436,18 @@ function Probe.onGrip(actor, className, controller, gripInfo)
     local key = Util.key(actor)
     local loc, rot = pose(actor)
     local time = Util.try(function() return actor:GetGameTimeSinceCreation() end)
+    local since = "-"
     if key ~= nil then
         grips[key] = { time = time, loc = loc, rot = rot }
+        local last = lastRelease[key]
+        if type(last) == "number" and type(time) == "number" then
+            since = string.format("%.3fs", time - last)
+        end
     end
-    Probe.line("grip %s by %s | info: %s | now: %s", Util.name(actor), Util.name(controller),
-        fieldsFor(gripInfo, GRIP_INFO_FIELDS),
+    Probe.line("grip %s by %s | since last release %s | info: %s | now: %s", Util.name(actor), Util.name(controller),
+        since, fieldsFor(gripInfo, GRIP_INFO_FIELDS),
         pairsFor(actor, { Tuning.FIELDS[1].path, Tuning.FIELDS[2].path, Tuning.FIELDS[4].path }))
+    handState(controller)
 
     local p = player()
     if p then
@@ -390,9 +463,7 @@ function Probe.onGrip(actor, className, controller, gripInfo)
                     fieldsFor(target, OVERLAP_FIELDS))
             end
         end
-        Probe.line("  grab spheres: right=%s left=%s",
-            Util.fmt(Tuning.readPath(p, { "GrabSphereRight", "SphereRadius" })),
-            Util.fmt(Tuning.readPath(p, { "GrabSphereLeft", "SphereRadius" })))
+        Probe.line("  grab spheres: right=%s left=%s", sphereRadius(p, "GrabSphereRight"), sphereRadius(p, "GrabSphereLeft"))
     end
 
     readPoses(actor, className)
@@ -434,13 +505,18 @@ function Probe.onRelease(actor, controller, gripInfo, socketed)
     local loc, rot = pose(actor)
     local now = Util.try(function() return actor:GetGameTimeSinceCreation() end)
     local held = (start and type(start.time) == "number" and type(now) == "number") and (now - start.time) or nil
+    if key ~= nil and type(now) == "number" then
+        lastRelease[key] = now
+    end
     Probe.line("release %s by %s after %ss | drift=%s breakDistance=%s socketed=%s | moved loc %s rot %s",
-        Util.name(actor), Util.name(controller), held and string.format("%.2f", held) or "?",
+        Util.name(actor), Util.name(controller), held and string.format("%.3f", held) or "?",
         Util.fmt(Tuning.readPath(gripInfo, { "GripDistance" })),
         Util.fmt(Tuning.readPath(actor, Tuning.FIELDS[1].path)),
         Util.fmt(socketed),
         delta(start and start.loc, loc, { "X", "Y", "Z" }),
         delta(start and start.rot, rot, { "Pitch", "Yaw", "Roll" }))
+    Probe.line("  release info: %s", fieldsFor(gripInfo, GRIP_INFO_FIELDS))
+    handState(controller)
 end
 
 return Probe

@@ -18,7 +18,7 @@ local Tuning = {}
 
 --- Default multipliers (also used for a missing or unusable setting).
 --- @type { hold: number, pull: number, reach: number }
-Tuning.DEFAULTS = { hold = 4, pull = 4, reach = 2 }
+Tuning.DEFAULTS = { hold = 2, pull = 4, reach = 2 }
 
 --- One tuned field: where it lives on the actor and which multiplier scales it.
 --- @class TunedField

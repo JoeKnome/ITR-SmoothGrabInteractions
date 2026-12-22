@@ -34,5 +34,8 @@ $tmp = $tmpDir.Replace("\", "/")
 & $lua.Source (Join-Path $tests "test_pure.lua") $scripts "$tmp/config.ini"
 if ($LASTEXITCODE -ne 0) { throw "FAIL: test_pure.lua exited $LASTEXITCODE" }
 
+& $lua.Source (Join-Path $tests "test_arm_switch.lua") $scripts
+if ($LASTEXITCODE -ne 0) { throw "FAIL: test_arm_switch.lua exited $LASTEXITCODE" }
+
 & $lua.Source (Join-Path $tests "test_hooks.lua") $scripts $tmp | Select-String -Pattern '^(PASS|FAIL)|error' 
 if ($LASTEXITCODE -ne 0) { throw "FAIL: test_hooks.lua exited $LASTEXITCODE" }

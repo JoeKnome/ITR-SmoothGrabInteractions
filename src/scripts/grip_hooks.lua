@@ -22,6 +22,7 @@
 
 local Log = require("log")
 local Probe = require("probe")
+local ArmLimit = require("arm_limit")
 local Targets = require("targets")
 local Tuning = require("tuning")
 local Util = require("util")
@@ -60,14 +61,12 @@ local tunedCount = {}
 --- @type table<string, boolean>
 local reportedNoSettings = {}
 
---- Tune one door or drawer: scale its grip settings once.
+--- Scale one door's or drawer's grip settings once.
 --- @param actor any door or drawer actor
 --- @param className string its short class name
 --- @param reason string what triggered it, for logs
 --- @return nil
-local function tune(actor, className, reason)
-    Probe.describe(actor, className, reason)
-
+local function applyTuning(actor, className, reason)
     local key = Util.key(actor)
     if key == nil then
         return
@@ -117,6 +116,17 @@ local function tune(actor, className, reason)
     end
 end
 
+--- Tune one door or drawer, then let the probe describe its class. Tuning
+--- runs first so a probe error can never leave an actor untuned (run 3).
+--- @param actor any door or drawer actor
+--- @param className string its short class name
+--- @param reason string what triggered it, for logs
+--- @return nil
+local function tune(actor, className, reason)
+    applyTuning(actor, className, reason)
+    Probe.describe(actor, className, reason)
+end
+
 --- ReceiveBeginPlay post-hook: tune the new actor.
 --- @param className string target class
 --- @param context any RemoteUnrealParam for the actor
@@ -125,6 +135,8 @@ local function onBeginPlay(className, context)
     local actor = Util.unwrap(context)
     if Util.isValid(actor) then
         tune(actor, className, "BeginPlay")
+        -- New furniture after a level change: forget hands that are gone.
+        ArmLimit.prune(actor)
     end
 end
 
@@ -141,8 +153,12 @@ local function onGrip(className, context, controller, gripInfo)
         return
     end
     tune(actor, className, "OnGrip")
+    local ctl = Util.unwrap(controller)
+    if Util.isValid(ctl) then
+        ArmLimit.onGrip(ctl, actor)
+    end
     if Probe.isEnabled() then
-        Probe.onGrip(actor, className, Util.unwrap(controller), Util.unwrap(gripInfo))
+        Probe.onGrip(actor, className, ctl, Util.unwrap(gripInfo))
     end
 end
 
@@ -154,12 +170,17 @@ end
 --- @param socketed any RemoteUnrealParam, bool bWasSocketed
 --- @return nil
 local function onGripRelease(className, context, controller, gripInfo, socketed)
-    if not Probe.isEnabled() then
+    local actor = Util.unwrap(context)
+    if not Util.isValid(actor) then
         return
     end
-    local actor = Util.unwrap(context)
-    if Util.isValid(actor) then
-        Probe.onRelease(actor, Util.unwrap(controller), Util.unwrap(gripInfo), Util.unwrap(socketed))
+    local ctl = Util.unwrap(controller)
+    -- Probe first: its controller line shows the check's switch during the hold.
+    if Probe.isEnabled() then
+        Probe.onRelease(actor, ctl, Util.unwrap(gripInfo), Util.unwrap(socketed))
+    end
+    if Util.isValid(ctl) then
+        ArmLimit.onRelease(ctl, actor)
     end
 end
 
@@ -183,7 +204,11 @@ local CALLBACKS = {
     end,
 }
 
---- Tune every actor of a class that is already in the level.
+--- Whether the arm switch was checked for a stale "on" (once per session).
+local armReset = false
+
+--- Tune every actor of a class that is already in the level. The first one
+--- found is also the world context for switching off a stale arm switch.
 --- @param className string target class
 --- @return nil
 local function sweep(className)
@@ -196,6 +221,10 @@ local function sweep(className)
         if Util.isValid(actor) then
             local full = Util.try(function() return actor:GetFullName() end) or ""
             if not full:find("Default__", 1, true) then
+                if not armReset then
+                    armReset = true
+                    ArmLimit.reset(actor)
+                end
                 tune(actor, className, "sweep")
                 count = count + 1
             end

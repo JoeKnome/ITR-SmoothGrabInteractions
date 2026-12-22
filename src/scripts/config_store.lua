@@ -47,7 +47,7 @@ ConfigStore.DEFAULT_TEXT = table.concat({
     "; 1 = the game's normal behavior. Bigger numbers = easier.",
     "",
     "; gripHold: how far your hand can move away from a drawer or door handle",
-    ";   before it lets go. 4 = four times as far. 0 = never lets go until you",
+    ";   before it lets go. 2 = twice as far. 0 = never lets go until you",
     ";   release the grip button.",
     "gripHold = " .. string.format("%g", Tuning.DEFAULTS.hold),
     "",
