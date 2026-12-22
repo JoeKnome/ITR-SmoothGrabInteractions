@@ -72,6 +72,25 @@ local function door()
     }
 end
 
+-- A null UObject as UE4SS 3.0.1 returns it for an empty object field: any
+-- method call or property read on it crashes the real game, so here it
+-- records that it was touched.
+local nullTouched = {}
+local nullObj = setmetatable({ __invalid = true }, {
+    __index = function(_, k)
+        table.insert(nullTouched, k)
+        return function() end
+    end,
+})
+
+-- The player, with the left hand empty (its grip target holds a null object).
+local player = {
+    SelectedGripTargetRight = { Object = nil, IsSlotGrip = true, GeometryType = 0, PoseNumer = 0 },
+    SelectedGripTargetLeft = { Object = nullObj, OverlapedPrimitive = nullObj, TriggerPrimitive = nullObj, IsSlotGrip = false },
+    GrabSphereRight = { SphereRadius = 8 },
+    GrabSphereLeft = nullObj,
+}
+
 -- Fake UE4SS globals.
 local watchers, hooks, delayed, levelDoors = {}, {}, {}, {}
 function NotifyOnNewObject(cls, fn) watchers[cls] = fn end
@@ -80,6 +99,7 @@ function ExecuteWithDelay(_, fn) table.insert(delayed, fn) end
 function ExecuteInGameThread(fn) fn() end
 function FindFirstOf(name)
     if name == "BP_Door_C" then return levelDoors[1] end
+    if name == "BP_PRPlayerCharacter_IKv4_C" then return player end
     return nil
 end
 function FindAllOf(name)
@@ -125,6 +145,7 @@ assert(d2.VRGripInterfaceSettings.ConstraintStiffness == 3000, "BeginPlay tuned 
 
 -- Grip and release with the probe on.
 local controller = { GetFName = function() return fname("MC_Right") end }
+player.SelectedGripTargetRight.Object = d2
 local gi = { GripID = 1, GripCollisionType = 2, bIsSlotGrip = true, Stiffness = 3000, Damping = 400, GripDistance = 2.5 }
 hooks[base .. "OnGrip"](param(d2), param(controller), param(gi))
 d2.StaticMesh.RelativeRotation.Yaw = 45
@@ -136,4 +157,7 @@ assert(log:find("describe BP_Door_C", 1, true), "probe described the class")
 assert(log:find("tuned BP_Door_C", 1, true), "probe logged tuning")
 assert(log:find("grip BP_Door_C", 1, true), "probe logged the grip")
 assert(log:find("release BP_Door_C", 1, true) and log:find("rot 0.0/45.0/0.0", 1, true), "probe logged the release and rotation")
+assert(log:find("selected Left: object=? primitive=- trigger=-", 1, true), "empty hand logged without touching its null target")
+assert(log:find("grab spheres: right=8 left=?", 1, true), "null grab sphere not read")
+assert(#nullTouched == 0, "a null object was touched: " .. table.concat(nullTouched, ","))
 print("PASS: grip_hooks + probe smoke test")

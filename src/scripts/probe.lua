@@ -171,7 +171,7 @@ end
 --- has no ForEachProperty.
 --- @param obj any UObject instance
 --- @return string[] lines
---- @return any[] components object-valued properties that are live UObjects, as { name, obj }
+--- @return any[] components ObjectProperty values that are live UObjects, as { name, obj }
 local function ownProperties(obj)
     local lines, objects = {}, {}
     local cls = Util.try(function() return obj:GetClass() end)
@@ -184,7 +184,7 @@ local function ownProperties(obj)
             local ptype = Util.try(function() return prop:GetClass():GetFName():ToString() end) or "?"
             local value = Util.try(function() return obj[name] end)
             local shown
-            if type(value) == "userdata" and Util.isValid(value) then
+            if ptype == "ObjectProperty" and Util.isValid(value) then
                 shown = Util.className(value) or "?"
                 table.insert(objects, { name = name, obj = value })
             else
@@ -356,6 +356,19 @@ local function readPoses(actor, className)
     end
 end
 
+--- Radius of one of the player's grab spheres, read only when the component
+--- is a valid object (a property read on a null object crashes UE4SS 3.0.1).
+--- @param p any player character
+--- @param field string "GrabSphereRight" or "GrabSphereLeft"
+--- @return string formatted radius, or "?"
+local function sphereRadius(p, field)
+    local sphere = Util.try(function() return p[field] end)
+    if not Util.isValid(sphere) then
+        return "?"
+    end
+    return Util.fmt(Util.try(function() return sphere.SphereRadius end))
+end
+
 --- OnGrip: log the grip the hand got and remember the door's position.
 --- @param actor any door or drawer
 --- @param className string its short class name
@@ -390,9 +403,7 @@ function Probe.onGrip(actor, className, controller, gripInfo)
                     fieldsFor(target, OVERLAP_FIELDS))
             end
         end
-        Probe.line("  grab spheres: right=%s left=%s",
-            Util.fmt(Tuning.readPath(p, { "GrabSphereRight", "SphereRadius" })),
-            Util.fmt(Tuning.readPath(p, { "GrabSphereLeft", "SphereRadius" })))
+        Probe.line("  grab spheres: right=%s left=%s", sphereRadius(p, "GrabSphereRight"), sphereRadius(p, "GrabSphereLeft"))
     end
 
     readPoses(actor, className)

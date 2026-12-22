@@ -1,6 +1,6 @@
 # Smooth Grab Interactions — design
 
-Status: **v0.1.0 written, not yet run in game** (2026-12-21). Spec: `docs/superpowers/specs/2026-12-21-smooth-grab-interactions.md`. Plan: `docs/superpowers/plans/2026-12-21-smooth-grab-interactions.md`.
+Status: **v0.1.1, first in-game run crashed in the probe (fixed, to re-test)** (2026-12-22). Spec: `docs/superpowers/specs/2026-12-21-smooth-grab-interactions.md`. Plan: `docs/superpowers/plans/2026-12-21-smooth-grab-interactions.md`.
 Scope: Into the Radius 1 (2.7, UE 4.27), UE4SS 3.0.1 Lua mod. Furniture drawers and cabinet doors (the "special pose" handle grabs). Stash chests are out of scope: their grip is already easy.
 
 ## 1. Goal
@@ -47,13 +47,28 @@ Rejected or deferred:
 
 ## 4. Open questions for the first in-game run
 
-1. Is the drawer `BP_Box_C`, and does it carry `VRGripInterfaceSettings` (or a grip component)? Which other furniture classes show up (`probe class ...` lines)?
-2. Do the nested struct writes stick (`tuned ...` lines with no "did NOT stick")?
-3. Does the tuned stiffness reach the grip (`grip ... info: Stiffness=` equals the tuned value)?
+1. ~~Is the drawer `BP_Box_C`?~~ Yes, with the same `VRGripInterfaceSettings` (run 1).
+2. ~~Do the nested struct writes stick?~~ Yes (run 1).
+3. ~~Does the tuned stiffness reach the grip?~~ Yes (run 1).
 4. Is the grip drop caused by `ConstraintBreakDistance` (release `drift` close to `breakDistance` on unwanted drops)?
-5. Is the door grip a slot grip (`bIsSlotGrip`, `IsSlotGrip`), and what is the pose's `MaxDistanceForGrip`?
+5. ~~Is the door grip a slot grip?~~ Yes (run 1). What is the pose's `MaxDistanceForGrip`?
 6. Does it feel better: easier to grab, holds while pulling, opens with little effort? Any side effects (doors flinging, hands stuck)?
 
 ## 5. Probe results
 
-None yet. The first batch of in-game checks is in the plan (Task 7).
+### Run 1 (v0.1.0, 2026-12-22): hard crash on the first handle grip
+
+Joey grabbed a cabinet door handle; the game crashed right after the probe's `grip` line.
+
+- Crash report (`%LOCALAPPDATA%\IntoTheRadius\Saved\Crashes\UE4CC-Windows-D06EA07D...`): `EXCEPTION_ACCESS_VIOLATION reading address 0x0000000000000018`, inside UE4SS, called from the `OnGrip` hook dispatch. 0x18 is `NamePrivate` in `UObjectBase`, so something read the name of a null UObject.
+- Cause: after the `grip` line, the probe logs the player's `SelectedGripTargetRight/Left`. The empty hand's target has a null `Object`; UE4SS 3.0.1 returns it as a userdata, and `Util.name` called `GetFName` on it without checking `IsValid`. That dereferences null and kills the game; `pcall` can't catch it. Fixed in v0.1.1: `Util.name`, `className`, `classFullName` and `key` check `IsValid` first, and the grab-sphere read checks the component. `tests/test_hooks.lua` now has an empty-hand case with a null object that fails on v0.1.0.
+- Not involved: the tuning itself and the hand-pose step (the log never reached `step poses`).
+
+What the run did answer:
+
+- **Drawers are `BP_Box_C`** (`/Game/ITR/BPs/Items/Furniture/BP_Box.BP_Box_C`), cabinet doors `BP_Door_C` (`.../Furniture/BP_Door.BP_Door_C`). Both `: GrippableActor`, spawned as child actors of furniture prefabs (`Prefab_Furniture_*` : `BP_SpawnFurnitureBySockets_C`). `BP_Box_C` has `BoxConstraint`, `AngleLimit` 180, `InitLocation`; `BP_Door_C` has `DoorConstraint`, `AngleLimit` 60.
+- **Vanilla grip settings, both classes:** `ConstraintBreakDistance` 20, `ConstraintStiffness` 500, `ConstraintDamping` 200, `PrimarySlotRange` 50, `SecondarySlotRange` 50, slot and free grip type 6, `bUsePhysicsSettings` false.
+- **Nested struct writes stick** (20→80, 500→2000, 200→800, 50→100, read back) and **reach the grip**: the grip info showed `Stiffness=2000 Damping=800`.
+- The door grip is a **slot grip** (`bIsSlotGrip=true`, collision type 6).
+- All 6 hooks (3 per class) attached; furniture was tuned at BeginPlay.
+- Another installed Lua mod, `PoseItemFree`, hooks `BPA_BaseItem_C:OnGripRelease` (items only, not furniture).

@@ -40,6 +40,7 @@ These were learned on LootMap (`..\LootMap\docs\exploration\`):
 - Strings: use `:ToString()` on `FString`/`FName`; `tostring()` gives `"FString: 0x..."`.
 - Some hooks crash the game (LootMap: `RecordStashOpen`, `FireOnStashOpened`). Add one hook at a time and test before stacking more.
 - From Fine Detail View: on 3.0.1 a failed UFunction call ends the whole Lua callback even inside `pcall`; UFunction calls must get every parameter, out params included; struct parameters can't be passed as userdata read from a property (pass a Lua table); never call `ExecuteInGameThread` inside an `ExecuteInGameThread` callback; `ExecuteWithDelay` callbacks can run many seconds late, so do UI or tuning work inside the game's own hooks.
+- A null UObject field (an empty object reference, such as the grip target of an empty hand) comes back as a userdata. Any method call or property read on it (`GetFName`, `.Field`) dereferences null and hard-crashes the game; `pcall` doesn't help. Check `Util.isValid` before touching any object you didn't just get from a hook's own context (v0.1.0 crash, 2026-12-22).
 - From Longer Oil Spray: a Blueprint calling a native function with an out bool can make a native hook's callback never run (`push_boolproperty ... nullptr`).
 
 ## Verifying changes

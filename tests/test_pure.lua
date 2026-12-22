@@ -150,5 +150,28 @@ assert(warned(cfg, "line 1"), "malformed line warns with its number")
 cfg = loadText("GRIPHOLD = 6 ; inline comment\n")
 eq(cfg.gripHold, 6, "case-insensitive key, inline comment")
 
+-- util: never call into a UObject that isn't valid. UE4SS 3.0.1 hands back a
+-- wrapper for a null UObject pointer, and GetFName on it reads address 0x18 and
+-- crashes the game (v0.1.0 crash on the first handle grip), so the pcall in
+-- Util.try is no protection.
+local U = require("util")
+local realIsValid = U.isValid
+--- Test stand-in: tables are objects, valid unless marked.
+--- @param obj any
+--- @return boolean
+U.isValid = function(obj) return type(obj) == "table" and obj.__invalid ~= true end
+local touched = false
+--- Fake method that records it was called.
+--- @return nil
+local function touch() touched = true end
+local nullObj = { __invalid = true, GetFName = touch, GetClass = touch, GetFullName = touch, GetAddress = touch }
+eq(U.name(nullObj), "?", "name of a null object")
+eq(U.className(nullObj), nil, "className of a null object")
+eq(U.classFullName(nullObj), nil, "classFullName of a null object")
+eq(U.key(nullObj), nil, "key of a null object")
+eq(U.name(nil), "?", "name of nil")
+assert(not touched, "no method was called on a null object")
+U.isValid = realIsValid
+
 os.remove(cfgPath)
-print("PASS: tuning + targets + ini + config_store")
+print("PASS: tuning + targets + ini + config_store + util")
