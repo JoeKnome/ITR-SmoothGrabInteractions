@@ -15,4 +15,4 @@ The mod creates `config.ini` in its folder the first time it loads. Change a val
 - `grabReach`: how close your hand has to be to the handle to grab it. Default 2.
 - `magnetShut`: `on` or `off`. Drawers and doors that are almost closed close the rest of the way, and don't bounce back open when you shove them. Default on. `off` turns this off completely and keeps the grabbing improvements.
 
-Updates never overwrite your `config.ini`. If yours was made by version 1.0.0, add the line `magnetShut = off` yourself to turn that off.
+Updates keep your `config.ini` and add any new settings to it.

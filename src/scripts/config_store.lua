@@ -3,7 +3,8 @@
 
   The zip ships no config file. On first load, when config.ini is missing,
   the mod writes a commented default file, so later updates never overwrite
-  the player's values. Missing settings fall back to defaults silently. A value
+  the player's values. A player setting that an existing file lacks (a new one
+  after an update) is added to it at its default. A value
   that isn't usable, an unknown setting name (likely a typo) or a line that
   can't be read falls back too, with a player-facing warning printed even
   with debugLogs off. Loading never throws.
@@ -27,6 +28,7 @@ local ConfigStore = {}
 --- @field probeMotion boolean dev: also log how doors and drawers move while closing
 --- @field configPath string where config.ini lives
 --- @field status "loaded"|"created"|"missing"
+--- @field added string[] settings added to an existing config.ini
 --- @field warnings string[] player-facing warnings
 
 --- Multiplier settings: config key, field in ModConfig, Tuning kind, whether 0 is allowed.
@@ -42,6 +44,46 @@ local MULTIPLIERS = {
 --- @type string[]
 local FLAGS = { "magnetShut", "debugLogs", "probe", "probePoses", "probeMotion" }
 
+--- Player settings as written to config.ini, in order: each with its comment
+--- and default value. One that an existing file lacks is added to it, so a new
+--- setting only needs an entry here.
+--- @type { key: string, lines: string[] }[]
+local PLAYER_SETTINGS = {
+    { key = "gripHold", lines = {
+        "; gripHold: how far your hand can move away from a drawer or door handle",
+        ";   before it lets go. 2 = twice as far. 0 = never lets go until you",
+        ";   release the grip button.",
+        "gripHold = " .. string.format("%g", Tuning.DEFAULTS.hold),
+    } },
+    { key = "pullStrength", lines = {
+        "; pullStrength: how strongly your hand pulls the drawer or door along.",
+        "pullStrength = " .. string.format("%g", Tuning.DEFAULTS.pull),
+    } },
+    { key = "grabReach", lines = {
+        "; grabReach: how close your hand has to be to the handle to grab it.",
+        ";   2 = grabs from twice as far.",
+        "grabReach = " .. string.format("%g", Tuning.DEFAULTS.reach),
+    } },
+    { key = "magnetShut", lines = {
+        "; magnetShut: drawers and doors that are almost closed ease shut, and don't",
+        ";   bounce back open when you shove them. on or off. off = the game's normal",
+        ";   closing; the grabbing settings still work.",
+        "magnetShut = on",
+    } },
+}
+
+--- Settings as config.ini text: each after a blank line.
+--- @param settings { key: string, lines: string[] }[]
+--- @param newline string line ending
+--- @return string
+local function render(settings, newline)
+    local parts = {}
+    for _, setting in ipairs(settings) do
+        table.insert(parts, newline .. table.concat(setting.lines, newline) .. newline)
+    end
+    return table.concat(parts)
+end
+
 --- Text of the config.ini written on first load. Player settings only.
 --- @type string
 ConfigStore.DEFAULT_TEXT = table.concat({
@@ -49,24 +91,7 @@ ConfigStore.DEFAULT_TEXT = table.concat({
     "; Change a value, save, then restart the game (or UE4SS mods).",
     "; For the numbers, 1 = the game's normal behavior, bigger = easier.",
     "",
-    "; gripHold: how far your hand can move away from a drawer or door handle",
-    ";   before it lets go. 2 = twice as far. 0 = never lets go until you",
-    ";   release the grip button.",
-    "gripHold = " .. string.format("%g", Tuning.DEFAULTS.hold),
-    "",
-    "; pullStrength: how strongly your hand pulls the drawer or door along.",
-    "pullStrength = " .. string.format("%g", Tuning.DEFAULTS.pull),
-    "",
-    "; grabReach: how close your hand has to be to the handle to grab it.",
-    ";   2 = grabs from twice as far.",
-    "grabReach = " .. string.format("%g", Tuning.DEFAULTS.reach),
-    "",
-    "; magnetShut: drawers and doors that are almost closed ease shut, and don't",
-    ";   bounce back open when you shove them. on or off. off = the game's normal",
-    ";   closing; the settings above still work.",
-    "magnetShut = on",
-    "",
-}, "\r\n")
+}, "\r\n") .. render(PLAYER_SETTINGS, "\r\n")
 
 --- Read a whole file.
 --- @param path string filesystem path
@@ -98,6 +123,51 @@ local function writeDefault(path)
     return true, nil
 end
 
+--- Player settings an existing config.ini doesn't have. One that is there on a
+--- line that can't be read (no =) doesn't count as missing: once the player
+--- fixes that line, an added one would override it.
+--- @param text string file contents
+--- @param entries table<string, IniEntry> its readable settings
+--- @return { key: string, lines: string[] }[]
+local function missingSettings(text, entries)
+    local mentioned = {}
+    for line in text:gsub("^\239\187\191", ""):gmatch("[^\r\n]+") do
+        local word = line:match("^%s*([%w_]+)")
+        if word then
+            mentioned[word:lower()] = true
+        end
+    end
+    local missing = {}
+    for _, setting in ipairs(PLAYER_SETTINGS) do
+        local lower = setting.key:lower()
+        if not entries[lower] and not mentioned[lower] then
+            table.insert(missing, setting)
+        end
+    end
+    return missing
+end
+
+--- Add settings to the end of an existing config.ini. Only appends, so what
+--- the player wrote can't be lost. Without write access nothing changes and
+--- the defaults apply anyway.
+--- @param path string filesystem path
+--- @param text string its current contents
+--- @param settings { key: string, lines: string[] }[]
+--- @return boolean written
+local function appendSettings(path, text, settings)
+    if text:find("\0", 1, true) then
+        return false -- saved as UTF-16: plain text would garble it
+    end
+    local newline = (text:find("\r\n", 1, true) or not text:find("\n", 1, true)) and "\r\n" or "\n"
+    local f = io.open(path, "ab")
+    if not f then
+        return false
+    end
+    local lead = (text == "" or text:sub(-1) == "\n") and "" or newline
+    local ok = f:write(lead .. render(settings, newline))
+    return f:close() == true and ok ~= nil
+end
+
 --- Parse a true/false setting.
 --- @param entry IniEntry the setting's entry
 --- @param default boolean value when empty or unreadable
@@ -126,7 +196,8 @@ function ConfigStore.multipliers(cfg)
     return { hold = cfg.gripHold, pull = cfg.pullStrength, reach = cfg.grabReach }
 end
 
---- Load config.ini (creating it with defaults when missing); always returns a
+--- Load config.ini (creating it with defaults when missing, and adding player
+--- settings it lacks); always returns a
 --- complete config table. Does not log; call ConfigStore.logStatus after Log.setEnabled.
 --- @return ModConfig
 function ConfigStore.load()
@@ -142,6 +213,7 @@ function ConfigStore.load()
         probeMotion = false,
         configPath = Paths.configFile(),
         status = "loaded",
+        added = {},
         warnings = {},
     }
 
@@ -161,6 +233,13 @@ function ConfigStore.load()
     local entries, problems = Ini.parse(text)
     for _, problem in ipairs(problems) do
         table.insert(cfg.warnings, "config.ini " .. problem)
+    end
+
+    local missing = missingSettings(text, entries)
+    if #missing > 0 and appendSettings(cfg.configPath, text, missing) then
+        for _, setting in ipairs(missing) do
+            table.insert(cfg.added, setting.key)
+        end
     end
 
     local known = {}
@@ -207,6 +286,9 @@ function ConfigStore.logStatus(cfg)
         Log.always("WARNING: %s", warning)
     end
     Log.debug("config %s: %s", cfg.status, tostring(cfg.configPath))
+    if #cfg.added > 0 then
+        Log.debug("config.ini: added %s", table.concat(cfg.added, ", "))
+    end
     Log.debug("magnetShut=%s", tostring(cfg.magnetShut))
     Log.debug("%s, probe=%s, probePoses=%s, probeMotion=%s",
         Tuning.describe(ConfigStore.multipliers(cfg)), tostring(cfg.probe), tostring(cfg.probePoses),

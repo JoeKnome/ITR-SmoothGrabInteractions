@@ -14,7 +14,7 @@ Smooth Grab Interactions makes drawer and cabinet door handles easy to grab, har
 [*][b]grabReach[/b]: how close your hand has to be to the handle to grab it. Default 2.
 [*][b]magnetShut[/b]: on or off. Turns latching shut on or off; the grabbing improvements work either way. Default on.
 [/list]
-For the numbers, 1 is the game's normal behavior; bigger is easier. Restart the game after changing a value. Updates never overwrite your config.ini. If yours was made by version 1.0.0, add the line [b]magnetShut = off[/b] yourself to turn latching off.
+For the numbers, 1 is the game's normal behavior; bigger is easier. Restart the game after changing a value. Updates keep your config.ini and add any new settings to it.
 [/list]
 Your arm length setting is not changed. Stash chests work as before.
 

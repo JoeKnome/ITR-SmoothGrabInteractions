@@ -8,7 +8,8 @@ All notable changes to Smooth Grab Interactions. Versions follow semver and matc
 
 - Drawers and cabinet doors now latch: let go when they are almost closed and they close the rest of the way.
 - Shoving a drawer or door shut with an open hand no longer makes it bounce back open.
-- New setting magnetShut in SmoothGrabInteractions\config.ini, on by default. Set magnetShut = off to turn latching off and keep only the grabbing improvements. If your config.ini was made by version 1.0.0, add that line yourself.
+- New setting magnetShut in SmoothGrabInteractions\config.ini, on by default. Set magnetShut = off to turn latching off and keep only the grabbing improvements.
+- New settings are added to your existing config.ini automatically. Your own values stay as they are.
 
 ## [1.0.0] - 2026-12-22
 

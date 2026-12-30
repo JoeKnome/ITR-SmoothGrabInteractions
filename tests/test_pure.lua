@@ -141,6 +141,63 @@ eq(loadText("gripHold = 2\n").magnetShut, true, "config.ini from before magnetSh
 eq(loadText("magnetShut =\n").magnetShut, true, "magnet empty: on")
 cfg = loadText("magnetShut = maybe\n")
 assert(cfg.magnetShut == true and warned(cfg, "maybe"), "bad magnetShut warns and stays on")
+
+--- What config.ini holds now.
+--- @return string
+local function onDisk()
+    local h = assert(io.open(cfgPath, "rb")); local t = h:read("a"); h:close()
+    return t
+end
+-- Settings that an older config.ini lacks are added; the rest stays as it was.
+local V100 = table.concat({
+    "; Smooth Grab Interactions settings",
+    "; Change a number, save, then restart the game (or UE4SS mods).",
+    "; 1 = the game's normal behavior. Bigger numbers = easier.", "",
+    "; gripHold: how far your hand can move away from a drawer or door handle",
+    "gripHold = 7", "", "pullStrength = 1.5", "", "grabReach = 3", "",
+}, "\r\n")
+cfg = loadText(V100)
+eq(table.concat(cfg.added, ","), "magnetShut", "1.0.0 file: only magnetShut added")
+eq(#cfg.warnings, 0, "1.0.0 file: no warnings")
+assert(cfg.gripHold == 7 and cfg.pullStrength == 1.5 and cfg.grabReach == 3 and cfg.magnetShut, "1.0.0 file: values kept")
+local upgraded = onDisk()
+eq(upgraded:sub(1, #V100), V100, "1.0.0 file: existing text untouched")
+assert(upgraded:find("\r\n\r\n; magnetShut:", 1, true) and upgraded:find("\r\nmagnetShut = on\r\n$"), "setting added with its comment")
+assert(not upgraded:gsub("\r\n", ""):find("[\r\n]"), "one kind of line ending")
+for _, flag in ipairs({ "probe", "debugLogs" }) do
+    assert(not upgraded:find(flag, 1, true), "dev flag not added: " .. flag)
+end
+cfg = CS.load()
+eq(#cfg.added, 0, "second load adds nothing"); eq(onDisk(), upgraded, "second load leaves the file alone")
+assert(cfg.gripHold == 7 and cfg.magnetShut and #cfg.warnings == 0, "second load reads the same")
+loadText("; mine\nMAGNETSHUT = off\ngripHold = 5")
+assert(onDisk():find("; mine\nMAGNETSHUT = off\ngripHold = 5\n\n; pullStrength:", 1, true) == 1, "no newline at the end, LF file")
+cfg = CS.load()
+assert(cfg.gripHold == 5 and cfg.magnetShut == false and cfg.pullStrength == 4 and #cfg.warnings == 0, "player values win, any letter case")
+cfg = loadText("")
+eq(#cfg.added, 4, "empty file gets every setting"); eq(#CS.load().warnings, 0, "and reads back clean")
+cfg = loadText("magnetShut off\n")
+eq(table.concat(cfg.added, ","), "gripHold,pullStrength,grabReach", "a setting on an unreadable line isn't added")
+cfg = loadText("; magnetShut = off\n")
+eq(#cfg.added, 4, "a commented-out setting is missing")
+local utf16 = "\255\254g\0r\0i\0p\0"
+loadText(utf16)
+eq(onDisk(), utf16, "UTF-16 file left alone")
+-- Read-only file: defaults, no error, no nagging.
+local realOpen = io.open
+--- Stand-in for io.open that refuses to append.
+--- @param path string
+--- @param mode string|nil
+--- @return file*|nil
+--- @return string|nil
+io.open = function(path, mode)
+    if mode == "ab" then return nil, "Permission denied" end
+    return realOpen(path, mode)
+end
+cfg = loadText("gripHold = 5\n")
+io.open = realOpen
+assert(cfg.gripHold == 5 and cfg.magnetShut and #cfg.added == 0 and #cfg.warnings == 0, "read-only file")
+
 cfg = loadText("pullStrength = 0\n")
 eq(cfg.pullStrength, 4, "pull 0 -> default"); assert(warned(cfg, "pullStrength"), "pull 0 warns")
 cfg = loadText("grabReach = far\n")
