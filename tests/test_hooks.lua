@@ -80,10 +80,18 @@ local function door()
     nextAddr = nextAddr + 1
     local addr = nextAddr
     local mesh = { GetClass = function() return meshClass end, GetMass = function() return 12 end,
+        K2_GetComponentRotation = function(self) return self.RelativeRotation end,
+        StaticMesh = { GetFName = function() return fname("SM_Cabinet_Door") end },
         RelativeLocation = { X = 0, Y = 0, Z = 0 }, RelativeRotation = { Pitch = 0, Yaw = 0, Roll = 0 },
         BodyInstance = { LinearDamping = 0.01, AngularDamping = 0 } }
     return {
-        AngleLimit = 90, StaticMesh = mesh, Audio = audio(),
+        AngleLimit = 60, IsRight = true, Locked = false,
+        DoorConstraint = { GetCurrentSwing1 = function() return 60 - mesh.RelativeRotation.Yaw end,
+            ConstraintInstance = { ProfileInstance = { bDisableCollision = false, ConeLimit = { Restitution = 0 } } } },
+        GetParentComponent = function() return { K2_GetComponentLocation = function() return { X = 0, Y = 0, Z = 0 } end,
+            K2_GetComponentRotation = function() return { Yaw = 0 } end } end,
+        SwingOffset = 1, IsBroken = false, Broken = false,
+        StaticMesh = mesh, Audio = audio(),
         VRGripInterfaceSettings = { ConstraintBreakDistance = 10, ConstraintStiffness = 1500, ConstraintDamping = 200,
             PrimarySlotRange = 5, AdvancedGripSettings = { GripPriority = 1, PhysicsSettings = { bUsePhysicsSettings = false } } },
         GetClass = function() return doorClass end,
@@ -106,7 +114,9 @@ local nullObj = setmetatable({ __invalid = true }, {
 })
 
 -- The player, with the left hand empty (its grip target holds a null object).
+local playerClass = class("BP_PRPlayerCharacter_IKv4_C", "/Game/ITR/BPs/Player/BP_P.BP_P_C", nil)
 local player = {
+    GetClass = function() return playerClass end, GetAddress = function() return 5 end,
     SelectedGripTargetRight = { Object = nil, IsSlotGrip = true, GeometryType = 0, PoseNumer = 0 },
     SelectedGripTargetLeft = { Object = nullObj, OverlapedPrimitive = nullObj, TriggerPrimitive = nullObj, IsSlotGrip = false },
     GrabSphereRight = { SphereRadius = 8 },
@@ -149,6 +159,7 @@ function NotifyOnNewObject(cls, fn) watchers[cls] = fn end
 function RegisterHook(path, fn) hooks[path] = fn end
 function ExecuteWithDelay(_, fn) table.insert(delayed, fn) end
 function ExecuteInGameThread(fn) fn() end
+function FName(s) return fname(s) end
 -- Whole-game object searches cost ~16 ms each in game (run 7): count them.
 local searches = {}
 function FindFirstOf(name)
@@ -185,7 +196,7 @@ end
 
 -- Dev config with probe on.
 local f = assert(io.open(scratch .. "/config.ini", "wb"))
-f:write("gripHold = 4\npullStrength = 2\ngrabReach = 3\ndebugLogs = true\nprobe = true\nprobePoses = true\n")
+f:write("gripHold = 4\npullStrength = 2\ngrabReach = 3\ndebugLogs = true\nprobe = true\nprobePoses = true\nprobeMotion = true\n")
 f:close()
 
 dofile(scripts .. "/main.lua")
@@ -272,7 +283,92 @@ hooks[base .. "OnGripRelease"](param(d2), param(fresh), param(gi), param(false))
 assert(cvarOn == false, "its release switches off (no stale holder left)")
 assert((searches["SettingsManager"] or 0) <= 1, "SettingsManager searched once, then cached: " .. tostring(searches["SettingsManager"]))
 assert((searches["PlayerController"] or 0) <= 1, "PlayerController searched once, then cached: " .. tostring(searches["PlayerController"]))
-assert((searches["BP_PRPlayerCharacter_IKv4_C"] or 0) <= 1, "player searched once, then cached: " .. tostring(searches["BP_PRPlayerCharacter_IKv4_C"]))
+-- One search by the probe (cached) and one by the movement logger at attach.
+assert((searches["BP_PRPlayerCharacter_IKv4_C"] or 0) <= 2, "player searched per grip: " .. tostring(searches["BP_PRPlayerCharacter_IKv4_C"]))
 assert(#missingCalls == 0, "called a function the component doesn't have: " .. table.concat(missingCalls, ","))
 assert(#nullTouched == 0, "a null object was touched: " .. table.concat(nullTouched, ","))
+
+-- Movement logger: wake, shove shut, rebound, sleep.
+local wake = base .. "BndEvt__StaticMesh_K2Node_ComponentBoundEvent_1_ComponentWakeSignature__DelegateSignature"
+local sleep = base .. "BndEvt__StaticMesh_K2Node_ComponentBoundEvent_2_ComponentSleepSignature__DelegateSignature"
+local tick = hooks["/Game/ITR/BPs/Player/BP_P.BP_P_C:ReceiveTick"]
+assert(hooks[wake] and hooks[sleep] and tick, "motion hooks registered from live class paths")
+--- Set a door's yaw and run one player tick.
+--- @param d table fake door
+--- @param yaw number
+--- @param who table|nil ticking player
+--- @return nil
+local function step(d, yaw, who)
+    d.StaticMesh.RelativeRotation.Yaw = yaw
+    tick(param(who or player), param(0.011))
+end
+--- Current probe.log text.
+--- @return string
+local function probeLog()
+    return assert(io.open(scratch .. "/probe.log", "rb")):read("a")
+end
+hooks[sleep](param(d1)); hooks[sleep](param(d2))
+local d3 = door()
+d3.StaticMesh.RelativeRotation.Yaw = 20
+hooks[wake](param(d3))
+step(d3, 10); step(d3, 0.5); step(d3, 5.5)
+hooks[sleep](param(d3))
+log = probeLog()
+assert(log:find("slept | 0.03s | deg gap low=0.50 high=20.00 end=5.50 | limit=60 right=true locked=false", 1, true), "motion summary logged")
+assert(log:find("[wake]0.000:20.00/40.00 0.011:10.00/50.00 0.022:0.50/59.50 [slow]0.022:0.50 0.033:5.50/54.50 [glide]0.033:5.50 [sleep]0.033:5.50/54.50", 1, true), "motion samples logged")
+assert(log:find("ms per tick over 3 ticks", 1, true), "sampling cost logged")
+assert(log:find("constraint BP_Door_C: bDisableCollision=false", 1, true), "constraint logged")
+-- A wake without movement (furniture streaming in) writes nothing.
+local size = #probeLog()
+local d4 = door()
+hooks[wake](param(d4)); step(d4, 0); hooks[sleep](param(d4))
+assert(#probeLog() == size, "no trace for a door that didn't move")
+-- After a level change (a new player ticks), old actors are not touched.
+local d5 = door()
+hooks[wake](param(d5)); step(d5, 1)
+local touched = false
+d5.StaticMesh.K2_GetComponentRotation = function() touched = true return { Yaw = 0 } end
+tick(param({ GetAddress = function() return 6 end }), param(0.011))
+tick(param(player), param(0.011))
+assert(not touched, "traces from the previous level dropped untouched")
+-- Magnet: a shoved door is slowed for the hit, in the closing direction.
+local d6 = door()
+local set = {}
+d6.StaticMesh.SetPhysicsAngularVelocityInDegrees = function(_, v, add, bone)
+    assert(add == false and bone:ToString() == "None", "all parameters passed")
+    table.insert(set, v.Z)
+end
+d6.StaticMesh.RelativeRotation.Yaw = -20
+hooks[wake](param(d6))
+assert(d6.SwingOffset == 0, "door correction margin set")
+step(d6, -18); step(d6, -15)
+assert(#set == 0, "not touched while still far from closed")
+step(d6, -9)
+assert(#set == 1 and set[1] == 150, "slowed, turning toward closed: " .. tostring(set[1]))
+hooks[sleep](param(d6))
+local d7 = door()
+d7.StaticMesh.SetPhysicsAngularVelocityInDegrees = d6.StaticMesh.SetPhysicsAngularVelocityInDegrees
+d7.StaticMesh.RelativeRotation.Yaw = 2
+hooks[base .. "OnGrip"](param(d7), param(fresh), param(gi))
+step(d7, 2)
+hooks[base .. "OnGripRelease"](param(d7), param(fresh), param(gi), param(false))
+set = {}
+step(d7, 2)
+assert(#set == 1 and set[1] == -40, "let go nearly shut: eased the other way for a door that opens positive")
+-- At closed it is put to sleep, and again if something wakes it right after.
+local slept = 0
+d7.StaticMesh.PutRigidBodyToSleep = function(_, bone)
+    assert(bone:ToString() == "None", "bone passed")
+    slept = slept + 1
+end
+step(d7, 0.2)
+assert(slept == 0, "not on the first frame at closed")
+step(d7, 0.1)
+assert(slept == 1, "put to sleep at closed")
+hooks[sleep](param(d7))
+hooks[wake](param(d7))
+step(d7, 0.1)
+assert(slept == 2, "woken right after it shut: put back to sleep")
+hooks[sleep](param(d7))
+assert(#nullTouched == 0, "motion watcher touched a null object")
 print("PASS: grip_hooks + probe smoke test")

@@ -121,18 +121,26 @@ local cfg = loadText(nil)
 eq(cfg.status, "created", "first load writes the default file")
 eq(#cfg.warnings, 0, "default file has no warnings")
 eq(cfg.gripHold, 2, "default hold"); eq(cfg.pullStrength, 4, "default pull"); eq(cfg.grabReach, 2, "default reach")
+eq(cfg.magnetShut, true, "magnet on by default")
 local f = assert(io.open(cfgPath, "rb")); local written = f:read("a"); f:close()
 eq(written, CS.DEFAULT_TEXT, "default text on disk")
 cfg = CS.load()
 eq(cfg.status, "loaded", "second load reads it"); eq(#cfg.warnings, 0, "still no warnings")
 
-cfg = loadText("gripHold = 0\r\npullStrength = 2.5\r\ngrabReach = 1\r\ndebugLogs = true\r\nprobe = yes\r\nprobePoses = on\r\n")
+cfg = loadText("gripHold = 0\r\npullStrength = 2.5\r\ngrabReach = 1\r\ndebugLogs = true\r\nprobe = yes\r\nprobePoses = on\r\nprobeMotion = 1\r\n")
 eq(cfg.gripHold, 0, "hold 0"); eq(cfg.pullStrength, 2.5, "pull decimal"); eq(cfg.grabReach, 1, "reach 1")
-assert(cfg.debugLogs and cfg.probe and cfg.probePoses, "dev flags")
+assert(cfg.debugLogs and cfg.probe and cfg.probePoses and cfg.probeMotion, "dev flags")
 eq(#cfg.warnings, 0, "good config has no warnings")
 local mult = CS.multipliers(cfg)
 eq(mult.hold, 0, "multipliers hold"); eq(mult.pull, 2.5, "multipliers pull"); eq(mult.reach, 1, "multipliers reach")
 
+for _, off in ipairs({ "off", "false", "no", "0" }) do
+    eq(loadText("magnetShut = " .. off .. "\n").magnetShut, false, "magnet " .. off)
+end
+eq(loadText("gripHold = 2\n").magnetShut, true, "config.ini from before magnetShut: on")
+eq(loadText("magnetShut =\n").magnetShut, true, "magnet empty: on")
+cfg = loadText("magnetShut = maybe\n")
+assert(cfg.magnetShut == true and warned(cfg, "maybe"), "bad magnetShut warns and stays on")
 cfg = loadText("pullStrength = 0\n")
 eq(cfg.pullStrength, 4, "pull 0 -> default"); assert(warned(cfg, "pullStrength"), "pull 0 warns")
 cfg = loadText("grabReach = far\n")
@@ -174,4 +182,113 @@ assert(not touched, "no method was called on a null object")
 U.isValid = realIsValid
 
 os.remove(cfgPath)
-print("PASS: tuning + targets + ini + config_store + util")
+-- Movement recorder.
+local MotionTrace = require("motion_trace")
+eq(MotionTrace.angleDelta(-179, 179), 2, "angle wraps past 180")
+eq(MotionTrace.angleDelta(10, 30), -20, "angle keeps its sign")
+local trace = MotionTrace.new()
+eq(trace:range(), 0, "empty trace has no range")
+trace:add(0, 10, nil, "wake")
+trace:add(0.1, 10.01, nil, nil)
+eq(#trace.samples, 1, "unchanged gap skipped")
+trace:add(0.2, 2, nil, nil)
+trace:add(0.2, 2, nil, "sleep")
+eq(trace:range(), 8, "range")
+eq(table.concat(trace:lines(), "|"), "[wake]0.000:10.00 0.200:2.00 [sleep]0.200:2.00", "trace text")
+for i = 1, 1000 do trace:add(i, i, nil, nil) end
+assert(#trace.samples <= 900 and trace.dropped > 0, "long trace drops its oldest samples")
+eq(trace.samples[#trace.samples].t, 1000, "newest sample kept")
+
+-- Magnet rule, against a small model of the game's physics: damping, a bounce
+-- when it hits closed above a speed (run 9), speeds set by the rule that only
+-- count from the next frame on, and furniture that pushes an awake door back
+-- out near closed (run 10).
+local MagnetRule = require("magnet_rule")
+local BOUNCE_ABOVE = { door = 300, drawer = 200 }
+local DAMPING = 5
+--- Simulate a door or drawer nobody holds.
+--- @param kind "door"|"drawer"
+--- @param magnetOn boolean
+--- @param gap number starting gap
+--- @param speed number starting closing speed
+--- @param hz number frame rate
+--- @param opts { letGo: boolean|nil, wall: number|nil, eject: number|nil, wakeAt: number|nil }|nil letGo: held until the start; wall: something blocks it at this gap; eject: outward acceleration within 2 of closed; wakeAt: something wakes it this long after it was put to sleep
+--- @return number gap after 3 seconds
+--- @return integer writes speeds set by the rule
+--- @return boolean asleep whether the rule put it to sleep
+local function simulate(kind, magnetOn, gap, speed, hz, opts)
+    opts = opts or {}
+    local rule = magnetOn and MagnetRule.new(kind)
+    local dt, writes, asleep, slept = 1 / hz, 0, false, 0
+    if rule then rule:step(gap + speed * dt, dt, opts.letGo == true) end
+    for _ = 1, 3 * hz do
+        local set, why
+        if rule and not asleep then
+            set, why = rule:step(gap, dt, false)
+            if set then writes = writes + 1 end
+            if why == "shut" then asleep, speed, slept = true, 0, 0 end
+        end
+        if asleep then
+            slept = slept + dt
+            if opts.wakeAt and slept >= opts.wakeAt then
+                opts.wakeAt, asleep = nil, false
+                rule = MagnetRule.new(kind)
+                rule:guard(MagnetRule.GUARD_SECONDS - slept)
+            end
+        else
+            speed = speed * (1 - DAMPING * dt)
+            if opts.eject and gap < 2 then speed = speed - opts.eject * dt end
+            gap = gap - speed * dt
+            if opts.wall and gap < opts.wall then gap = opts.wall; speed = 0 end
+            if gap <= 0 then
+                gap = 0
+                speed = speed > BOUNCE_ABOVE[kind] and -0.3 * speed or 0
+            end
+            speed = set or speed
+        end
+    end
+    return gap, writes, asleep
+end
+--- Assert that it ended shut and asleep.
+--- @param kind "door"|"drawer"
+--- @param gap number starting gap
+--- @param speed number starting closing speed
+--- @param hz number frame rate
+--- @param opts table|nil see simulate
+--- @param what string
+--- @return nil
+local function assertShut(kind, gap, speed, hz, opts, what)
+    local at, _, asleep = simulate(kind, true, gap, speed, hz, opts)
+    assert(at <= MagnetRule.LIMITS[kind].done and asleep, ("%s at %d Hz: gap %.2f asleep=%s"):format(what, hz, at, tostring(asleep)))
+end
+for _, hz in ipairs({ 45, 72, 90, 120, 144 }) do
+    local at = " at " .. hz .. " Hz"
+    assert(simulate("door", false, 60, 900, hz) > 10, "model: a shoved door bounces open without the magnet" .. at)
+    assert(simulate("door", false, 0, 0, hz, { eject = 1000 }) > 5, "model: a door pushed out by its furniture opens" .. at)
+    assertShut("door", 60, 900, hz, nil, "shoved door")
+    assertShut("drawer", 20, 450, hz, nil, "shoved drawer")
+    assertShut("door", 60, 900, hz, { eject = 1000 }, "shoved door that is pushed back out")
+    assertShut("door", 4.5, 0, hz, { letGo = true }, "door let go nearly shut")
+    assertShut("door", 0, 0, hz, { letGo = true, eject = 1000 }, "door let go at closed that is pushed back out")
+    assertShut("door", 60, 900, hz, { eject = 1000, wakeAt = 0.3 }, "door touched again right after it shut")
+    assertShut("drawer", 2.3, 0, hz, { letGo = true }, "drawer let go nearly shut")
+    assert(simulate("door", true, 6, 0, hz, { letGo = true }) > 5.9, "door let go ajar stays" .. at)
+    assert(simulate("drawer", true, 3, 0, hz, { letGo = true }) > 2.9, "drawer let go ajar stays" .. at)
+    assert(simulate("door", true, 2, 0, hz) > 1.9, "resting ajar and untouched stays" .. at)
+    assert(simulate("door", true, 0.5, -60, hz) > 5, "pushed open from shut is not fought" .. at)
+    assert(simulate("door", true, 2, -200, hz, { letGo = true }) > 10, "flung open is not fought" .. at)
+    local gap, writes, asleep = simulate("drawer", true, 1.4, 0, hz, { letGo = true, wall = 1 })
+    assert(gap >= 1 and writes <= 0.7 * hz and not asleep, "blocked drawer gives up" .. at)
+    gap, writes, asleep = simulate("door", true, 3, 0, hz, { letGo = true, wall = 0.8 })
+    assert(gap == 0.8 and asleep, "door that can't get quite to closed rests there" .. at)
+end
+local guarded = MagnetRule.new("door")
+guarded:guard(1)
+guarded:step(0.1, 0.01, true)
+guarded:step(0.1, 0.01, false)
+eq(guarded.guarding, 0, "a grip ends the guard")
+local heldRule = MagnetRule.new("door")
+heldRule:step(10, 0.01, true)
+eq(heldRule:step(1, 0.01, true), nil, "never acts while held")
+
+print("PASS: tuning + targets + ini + config_store + util + motion_trace + magnet_rule")

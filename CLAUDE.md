@@ -1,6 +1,6 @@
 # Smooth Grab Interactions — project instructions
 
-UE4SS Lua mod for **Into the Radius 1 (v2.7)** that makes furniture drawers and cabinet doors easy to grab, hard to lose and effortless to pull, by scaling their VR grip settings at runtime. Stash chests are left alone (their grip is already easy). No game assets are replaced. Design and research: @docs/design.md
+UE4SS Lua mod for **Into the Radius 1 (v2.7)** that makes furniture drawers and cabinet doors easy to grab, hard to lose and effortless to pull, by scaling their VR grip settings at runtime, and latch shut instead of bouncing back open (`magnetShut`). Stash chests are left alone (their grip is already easy). No game assets are replaced. Design and research: @docs/design.md
 
 ## Naming
 
@@ -9,14 +9,14 @@ UE4SS Lua mod for **Into the Radius 1 (v2.7)** that makes furniture drawers and 
 
 ## Commands (PowerShell, from repo root)
 
-- `.\scripts\Test-Config.ps1` — unit tests for the pure Lua modules plus a smoke test of the hook modules against a fake UE4SS (`tests/*.lua`; skips if `lua` isn't on PATH). Same tests anywhere: `lua tests/test_pure.lua src/scripts <tmp>/config.ini` and `lua tests/test_hooks.lua src/scripts <tmpdir>`.
+- `.\scripts\Test-Config.ps1` — unit tests for the pure Lua modules plus a check that `magnetShut = off` runs nothing and a smoke test of the hook modules against a fake UE4SS (`tests/*.lua`; skips if `lua` isn't on PATH). Same tests anywhere: `lua tests/test_pure.lua src/scripts <tmp>/config.ini` and `lua tests/test_hooks.lua src/scripts <tmpdir>`.
 - `.\scripts\Deploy.ps1` — copy `src/` into the game's `LuaMods\SmoothGrabInteractions`
 - `.\scripts\Package.ps1` — build `dist\SmoothGrabInteractions-<version>.zip`
 - `.\scripts\Setup-DevEnvironment.ps1` — link shared type dumps and stubs, create `local.paths.psd1`
 
 ## Layout
 
-- `src/scripts/*.lua` — shipped as `SmoothGrabInteractions/Scripts/`. Entry point `main.lua`. Keep UE4SS-free logic in pure modules (`tuning.lua`, `targets.lua`, `ini.lua`, `config_store.lua`) so it can be tested outside the game. `grip_hooks.lua` finds and tunes doors and drawers; `probe.lua` is the dev-only probe (also writes `probe.log` in the mod folder).
+- `src/scripts/*.lua` — shipped as `SmoothGrabInteractions/Scripts/`. Entry point `main.lua`. Keep UE4SS-free logic in pure modules (`tuning.lua`, `targets.lua`, `ini.lua`, `config_store.lua`, `magnet_rule.lua`) so it can be tested outside the game. `grip_hooks.lua` finds and tunes doors and drawers; `motion.lua` watches moving ones and latches them shut (nothing in it runs with `magnetShut = off`); `probe.lua` is the dev-only probe (also writes `probe.log` in the mod folder).
 - Player config is `config.ini`, written by the mod on first load (`config_store.lua`, default text in `ConfigStore.DEFAULT_TEXT`) and never shipped, so updates can't overwrite it. `dev/config.ini` (dev flags on) is what `Deploy.ps1` copies; `Deploy.ps1 -FreshConfig` tests the first-run path.
 - `types/` — UE4SS Lua type dumps of the game (junction to `..\_shared\types`, gitignored). Search here before guessing any class, field or function: `Grep` for `---@class ABP_Door_C`, `function UInventoryItem:` and so on. `IntoTheRadius.lua` holds the native classes.
 - `ue4ss-shared/` — UE4SS API stubs for IntelliSense only.

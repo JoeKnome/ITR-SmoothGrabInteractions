@@ -23,6 +23,7 @@
 local Log = require("log")
 local Probe = require("probe")
 local ArmLimit = require("arm_limit")
+local Motion = require("motion")
 local Targets = require("targets")
 local Tuning = require("tuning")
 local Util = require("util")
@@ -160,6 +161,7 @@ local function onGrip(className, context, controller, gripInfo)
     if Probe.isEnabled() then
         Probe.onGrip(actor, className, ctl, Util.unwrap(gripInfo))
     end
+    Motion.onGrip(actor, className)
 end
 
 --- OnGripRelease post-hook: log the release (probe only).
@@ -175,6 +177,7 @@ local function onGripRelease(className, context, controller, gripInfo, socketed)
         return
     end
     local ctl = Util.unwrap(controller)
+    Motion.onRelease(actor)
     -- Probe first: its controller line shows the check's switch during the hold.
     if Probe.isEnabled() then
         Probe.onRelease(actor, ctl, Util.unwrap(gripInfo), Util.unwrap(socketed))
@@ -261,6 +264,7 @@ local function attach(className, classPath)
         Probe.line("hook %s: %s", path, ok and "ok" or ("FAILED " .. tostring(err)))
     end
     Log.debug("%s hooks attached (%d/%d) on %s", className, count, #Targets.FUNCTIONS, classPath)
+    Motion.attach(className, classPath)
     sweep(className)
 end
 

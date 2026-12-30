@@ -138,6 +138,20 @@ function Probe.line(fmt, ...)
     end
 end
 
+--- Write several lines to probe.log only, flushed once (no-op when off). For
+--- bulk data that would stall the game if printed line by line.
+--- @param lines string[]
+--- @return nil
+function Probe.block(lines)
+    if not enabled or not file or #lines == 0 then
+        return
+    end
+    pcall(function()
+        file:write("  ", table.concat(lines, "\n  "), "\n")
+        file:flush()
+    end)
+end
+
 --- "name=value" pairs for a list of property paths on one object.
 --- @param obj any UObject or struct
 --- @param paths string[][] property paths

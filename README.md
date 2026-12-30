@@ -1,6 +1,6 @@
 # Smooth Grab Interactions
 
-A UE4SS Lua mod for **Into the Radius 1** that makes drawer and cabinet door handles easy to grab, hard to lose and effortless to pull. It replaces no game assets, so it works alongside pak mods. Stash chests are unchanged.
+A UE4SS Lua mod for **Into the Radius 1** that makes drawer and cabinet door handles easy to grab, hard to lose and effortless to pull, and makes them latch shut instead of bouncing back open. It replaces no game assets, so it works alongside pak mods. Stash chests are unchanged.
 
 **Status:** released, [Nexus Mods page](https://www.nexusmods.com/intotheradiusvr/mods/617).
 

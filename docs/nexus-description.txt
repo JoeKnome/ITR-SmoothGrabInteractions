@@ -1,18 +1,20 @@
 [size=5][b]Overview[/b][/size]
-Smooth Grab Interactions makes drawer and cabinet door handles easy to grab, hard to lose and effortless to pull open.
+Smooth Grab Interactions makes drawer and cabinet door handles easy to grab, hard to lose and effortless to pull open. They also latch shut instead of bouncing back open.
 
 [size=5][b]Features[/b][/size]
 [list]
 [*][b]Easy to grab[/b]: handles catch your hand at almost any angle, including low drawers and cabinets you used to have to crouch or stoop for.
 [*][b]Hard to lose[/b]: once you have a handle, it stays in your hand while you pull and twist.
 [*][b]Effortless to open[/b]: drawers and doors follow your hand with little force.
-[*][b]Adjustable[/b]: three settings in [b]SmoothGrabInteractions\config.ini[/b], created the first time the mod loads:
+[*][b]Latches shut[/b]: let go of a drawer or door when it's almost closed, or shove it with an open hand, and it closes and stays closed.
+[*][b]Adjustable[/b]: four settings in [b]SmoothGrabInteractions\config.ini[/b], created the first time the mod loads:
 [list]
 [*][b]gripHold[/b]: how far your hand can move from the handle before it lets go. Default 2. 0 means it only lets go when you release the grip button.
 [*][b]pullStrength[/b]: how strongly your hand pulls the drawer or door. Default 4.
 [*][b]grabReach[/b]: how close your hand has to be to the handle to grab it. Default 2.
+[*][b]magnetShut[/b]: on or off. Turns latching shut on or off; the grabbing improvements work either way. Default on.
 [/list]
-1 is the game's normal behavior; bigger is easier. Restart the game after changing a value. Updates never overwrite your config.ini.
+For the numbers, 1 is the game's normal behavior; bigger is easier. Restart the game after changing a value. Updates never overwrite your config.ini. If yours was made by version 1.0.0, add the line [b]magnetShut = off[/b] yourself to turn latching off.
 [/list]
 Your arm length setting is not changed. Stash chests work as before.
 
@@ -28,7 +30,7 @@ No game files are replaced, so it works alongside pak mods, including mods that 
 [size=5][b]Installation[/b][/size]
 [b]Vortex:[/b] install UE4SS For ITR1, then install this mod and deploy.
 [b]Manual:[/b] copy the [b]SmoothGrabInteractions[/b] folder into [b]IntoTheRadius\Content\Paks\LuaMods\[/b]. If [b]LuaMods\mods.txt[/b] exists, add the line [b]SmoothGrabInteractions : 1[/b].
-On launch, the UE4SS console shows [b][SmoothGrabInteractions] Smooth Grab Interactions v1.0.0 loaded[/b].
+On launch, the UE4SS console shows [b][SmoothGrabInteractions] Smooth Grab Interactions v1.1.0 loaded[/b].
 
 [size=5][b]Uninstall[/b][/size]
 Remove the mod in Vortex, or delete the [b]SmoothGrabInteractions[/b] folder and its mods.txt line.

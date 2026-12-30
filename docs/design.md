@@ -1,6 +1,6 @@
 # Smooth Grab Interactions — design
 
-Status: **1.0.0 released 2026-12-22** ([Nexus](https://www.nexusmods.com/intotheradiusvr/mods/617)), checked in game (runs 7 and 8). Grip tuning plus switching off the game's arm-length check while a handle is held (§3, run 6). Spec: `docs/superpowers/specs/2026-12-21-smooth-grab-interactions.md`. Plan: `docs/superpowers/plans/2026-12-21-smooth-grab-interactions.md`.
+Status: **1.1.0** adds magnet shut (§6). 1.0.0 released 2026-12-22 ([Nexus](https://www.nexusmods.com/intotheradiusvr/mods/617)), checked in game (runs 7 and 8). Grip tuning plus switching off the game's arm-length check while a handle is held (§3, run 6). Spec: `docs/superpowers/specs/2026-12-21-smooth-grab-interactions.md`. Plan: `docs/superpowers/plans/2026-12-21-smooth-grab-interactions.md`.
 Scope: Into the Radius 1 (2.7, UE 4.27), UE4SS 3.0.1 Lua mod. Furniture drawers and cabinet doors (the "special pose" handle grabs). Stash chests are out of scope: their grip is already easy.
 
 ## 1. Goal
@@ -166,3 +166,89 @@ Joey: "It all works great now" (no release hitch, quick pulls hold, walk-away br
 v0.1.8 check (Joey): normal drawer and cabinet grabs work the same. The level-change case was not tested in game (no container is near enough to a level transition to hold one while leaving), so the prune path is covered only by `tests/test_hooks.lua`.
 
 v0.1.8 (before merge): a level change while holding a handle destroys the controller, so its release never arrives and the console variable would stay on. `ArmSwitch:prune` forgets holders whose controller is no longer valid; it runs on every grip, release and furniture `BeginPlay`, and switches the variable off (restoring the arm length) when none is left.
+
+## 6. Magnet shut (checked in game in v1.0.3, released in 1.1.0)
+
+Goal: a door or drawer let go near closed, or shoved closed with an open hand, ends up shut instead of rebounding.
+
+### What the game does (Blueprint bytecode, read as in run 6)
+
+Source on Joey's PC: `_scratch\bp\furniture` (`BP_Box.txt`, `BP_Door.txt`, `BP_SpawnFurnitureBySockets.txt`, `defaults_*.txt`). No installed pak overrides these three assets.
+
+- **There is no latch.** Both are free physics bodies on a constraint. Closed is one end of its travel: drawers `SetLinearXLimit(limited, 0.75 * bounds X)` with the reference position shifted by the same amount, doors `SetAngularSwing1Limit(limited, AngleLimit)` with the frame rotated by `AngleLimit`. Nothing detects or holds "closed"; the `IsClosed` variable in the bytecode is only the gate of a do-once node.
+- `OnGripRelease` only changes collision with channel 2 (and, for doors, starts a one-shot 2 s `CheckRotation`). It doesn't touch velocity, so the body keeps whatever speed it had.
+- On wake, a 0.5 s looping timer runs `DoCheck`. While not held it counts up, and on the 11th check (about 5.5 s) it puts the body to sleep wherever it is. The sleep event clears the timer. For drawers `DoCheck` also resets Z to its value at wake.
+- **Doors have a likely rebound source: `CheckRotation`** (3574-4680). With `s = GetCurrentSwing1() + SwingOffset (1)`, when `abs(s) > AngleLimit + 1` it teleports the door's yaw by `abs(s) - AngleLimit + 5` degrees. Closed is at one end of the limit, so a tiny overshoot at one end (about 2 degrees at the other) is enough to trigger it. It is presumably meant to turn the door back inside its limits, which at the closed end would pop it about 5 degrees open; the direction is not confirmed. It runs from `DoCheck` (every 0.5 s unless held and moving), 2 s after release, on the sleep event and on game save. Drawers have no equivalent.
+- Damping: drawers linear 5, doors linear 1 and angular 5. Collision profile `Drawer`, CCD on. No drives are stored on the constraints.
+- **Closed pose is known per actor:** `ConstructMesh` spawns each one as a child actor at its furniture socket, so `actor:GetParentComponent()` (a `UChildActorComponent`) sits at the closed transform. Saved or random openings are applied to the actor afterwards. A drawer's gap is its distance from that component, a door's is the yaw difference.
+- `SaveMeshTransforms` saves each actor's transform, so a drawer that is really shut should also load shut.
+
+Not established: how much of the door rebound is `CheckRotation`, and what causes the drawer rebound (the constraint limit, contact with the cabinet frame, or contents pushing back). The assets store no constraint restitution and no `bDisableCollision`, and native defaults were not read. Which body the open hand pushes with is also unknown. The proposal doesn't depend on either.
+
+### Options
+
+| Option | Verdict |
+| --- | --- |
+| Close on release only (`OnGripRelease`) | Cheap, no polling, but does nothing for open-hand shoves. |
+| Hook `DoCheck` | Covers shoves with no extra polling, but it runs every 0.5 s: a rebound can be over before it's seen. |
+| **Watch awake containers each frame, and act on release** | **Proposed.** Catches the closing motion before the rebound. Needs a per-frame hook, which returns at once when nothing is awake. |
+| Spring (constraint drive) toward closed | Rejected: a drive pulls over the whole travel, so open doors would creep shut. |
+| Zero bounce / more damping only | Rejected as the main fix: cause unproven, and damping makes them heavier to pull. |
+| Pak edit of `BP_Door` / `BP_Box` | Rejected: conflicts with other paks, not needed. |
+
+### First proposal (replaced by the spec after run 9)
+
+Current behavior: `docs/superpowers/specs/2026-12-22-magnet-shut-design.md`.
+
+- Joey (2026-12-22): the behavior is right, but 8 cm / 12 degrees sound too wide, so tune them down from the logged data. Catching a shove must not add jank or cost performance.
+- Trigger, only when not held, not `Locked`, not broken, and inside the close zone (start: 8 cm for drawers, 12 degrees for doors): (a) released there, unless it is moving open quickly; or (b) moving toward closed.
+- Action: set a gentle velocity toward closed; within about 1 cm / 1 degree, set the closed transform (doors: about 1 degree inside the limit, because putting the body to sleep runs `CheckRotation`, which must not trigger), zero the velocity and `PutRigidBodyToSleep` (the game's own calls for the last two kinds of step). Give up after about 0.6 s if something blocks it, so contents aren't forced through.
+- Opening is unaffected: `OnGrip` already wakes the body, and pushing open never moves toward closed. Containers that spawn ajar stay ajar until touched.
+- Watch list: add on the StaticMesh wake event, remove on sleep. Per-frame source: post-hook on the player Blueprint's `ReceiveTick`.
+- Setting: one `magnetShut` strength in `config.ini`, 0 = off.
+
+### To prove in game before building it all
+
+1. The wake event and player `ReceiveTick` hooks attach and fire without a crash or a frame-time cost.
+2. `GetParentComponent()` gives the closed pose (gap about 0 when shut).
+3. The storage furniture in the player base uses `BP_Box_C` / `BP_Door_C`.
+4. Gap and speed per frame during a rebound, to set the zones and see the cause; for doors also the swing before and after each `CheckRotation`.
+5. Setting velocity and transform (struct parameters as Lua tables) works on these bodies, and stored items stay put.
+
+### Logging build (v1.0.1, not released)
+
+`motion_probe.lua` (since v1.0.2 part of `motion.lua`; dev flags `probe` + `probeMotion`) covers items 1, 2, 3 and 4 above, read-only. Per wake it writes a `motion` line and a per-frame trace to `probe.log` when the actor goes to sleep. Item 5 needs writes, so it waits for the first magnet build.
+
+### Run 9 (v1.0.1, 2026-12-22): why doors bounce
+
+Joey, in the base: gentle releases when it looked shut; one shoved cabinet door bounced right open; one shoved drawer stayed shut (others have bounced before). Logs: `_scratch\magnet-run9` on Joey's PC.
+
+- All motion hooks attached, no crash, no Lua errors. The base's nightstand door is `BP_Door_C` and its desk drawer `BP_Box_C`. The closed pose is right: gap 0.00 degrees (door) and 0.13 cm (drawer) at rest.
+- **Door shove:** hit closed at about 575 degrees/s and left at about 150 to 200, about 10 degrees open 56 ms later, ending at 86. A plain physics bounce. No `CheckRotation` jump appears in the trace, so it isn't the cause on this door.
+- **Drawer shove:** started at about 300 cm/s, slowed by its damping to about 100 cm/s at closed, and stayed.
+- Both fit the game's `BounceThresholdVelocity` of 200 cm/s (at a door's edge 575 degrees/s is roughly 350 cm/s): contacts slower than that don't bounce. So drawers should bounce when shoved harder or from less far open. Live constraint values: restitution 0, not soft, `bDisableCollision` false, so the bounce comes from contact with the furniture. Inferred, not proven; the magnet build tests it.
+- Releases: door at 0.51 degrees, drawer at 0.13 cm. Both settled shut without help.
+- **`CheckRotation` on the other door hand:** this door (`IsRight` true) rests shut at swing -60.02, well inside the check. A door that closes at the positive end would rest at +60.02, which with `SwingOffset` 1 is past the limit of 61, and would be turned about 6 degrees. Not seen yet (no such door tested). v1.0.2 sets `SwingOffset` to 0, which gives both ends the same 1 degree margin.
+- **Cost:** 0.04 to 0.09 ms per frame while one is moving, trace included, at about 7 ms frames. Nothing is sampled when nothing moves.
+
+### Run 10 (v1.0.2, 2026-12-24): one door jitters and pops open
+
+Joey: the first cabinet's door closed, jittered and popped back open; the second cabinet and the drawer worked every time; the latch could reach a bit wider on a gentle release. Logs: `_scratch\magnet-run10` on Joey's PC. No Lua errors, 0.02 to 0.06 ms per frame with tracing.
+
+- **The jittering door** (`SM_Furniture_Office_Table_door_01_a`) reached 0.04 degrees, then was pushed out again within about 50 ms, every time. The magnet pushed it back about 10 times in 0.6 s, which was the jitter. When it gave up, the door sped up to about 75 degrees/s within 2 degrees of closed, then coasted open. No jump in the trace, so not `CheckRotation`. So something near closed pushes this door out while it is awake, most likely its overlap with its own furniture; it only stays shut asleep.
+- The other door (`SM_Furniture_Office_Bookcase_l_01_a`) and the drawer rest at closed without being pushed.
+- A speed set in the player tick only shows in the next frame: one shove was slowed at 4 degrees but still landed at full speed and bounced 2.3 degrees.
+- Drawer releases at 1.97 and 2.14 cm stayed open; door releases at 7.9 and 12 degrees too.
+
+v1.0.3: puts it to sleep once closed, instead of pushing until it rests; slows a shove one frame earlier; zones 2.5 cm and 5 degrees. To confirm in game: that door stays shut, also when the shoving hand is still touching it.
+
+### Run 11 (v1.0.3, 2026-12-30): works
+
+Joey: everything worked and felt right, no strange forces: the desk door of run 10, a standalone drawer, the stacked drawers and a pair of double doors. Logs: `_scratch\magnet-run11` on Joey's PC. 106 movements, no Lua errors or failed hooks.
+
+- The run 10 door (`SM_Furniture_Office_Table_door_01_a`) ended shut in every shove and near-closed release. When something woke a door right after it shut (6 movements), it went straight back to sleep.
+- Left ajar stays ajar: doors at 6.2, 9.8 and 17 degrees, drawers at 5.7 and 20 cm.
+- Cost with tracing on: 0.046 ms per frame on average while something moves. At most 3 were moving at once (limit 8).
+- Harmless leftovers: one archive cabinet drawer rests at 0.62 cm, just outside the 0.5 cm limit, so the magnet nudges it for 0.6 s and gives up; it looks shut. Twice a hard shove drove the desk door past its frame (up to 48 degrees inward) before it came back and shut; the magnet only sets speeds up to 150 degrees/s, so that force came from the hand and the game's physics.
+
+v1.1.0: `magnetShut` is on or off (Joey). It was a number that also scaled the zone. The latching limits are the ones tested here. Off is covered by `tests/test_magnet_off.lua`, not checked in game.

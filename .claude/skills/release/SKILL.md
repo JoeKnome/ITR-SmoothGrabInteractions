@@ -12,7 +12,7 @@ Confirm the version number with the user before changing anything. Each step tha
 
 1. On `main`, working tree clean, up to date with `origin/main`. The feature branch has been squash merged locally after Joey's approval in chat (no GitHub pull requests; see `.claude/rules/git-workflow.md`).
 2. `scripts\Test-Config.ps1` passes.
-3. `dev/config.ini`-only flags (`probe`, `probePoses`) are not in `ConfigStore.DEFAULT_TEXT`, and the change has passed an in-game check (`in-game-check` skill) since the last release.
+3. `dev/config.ini`-only flags (`probe`, `probePoses`, `probeMotion`) are not in `ConfigStore.DEFAULT_TEXT`, and the change has passed an in-game check (`in-game-check` skill) since the last release.
 
 ## Steps
 

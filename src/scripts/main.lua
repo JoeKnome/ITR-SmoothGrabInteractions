@@ -11,6 +11,7 @@ local ConfigStore = require("config_store")
 local Tuning = require("tuning")
 local Probe = require("probe")
 local GripHooks = require("grip_hooks")
+local Motion = require("motion")
 
 --- Merged player config (defaults + config.ini, created if missing).
 local config = ConfigStore.load()
@@ -20,6 +21,7 @@ local config = ConfigStore.load()
 Log.setEnabled(config.debugLogs == true)
 ConfigStore.logStatus(config)
 Probe.init(config)
+Motion.init(config)
 
 -- Door and drawer hooks attach later, when the first one exists (see grip_hooks.lua).
 local multipliers = ConfigStore.multipliers(config)

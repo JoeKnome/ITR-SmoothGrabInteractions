@@ -20,9 +20,11 @@ local ConfigStore = {}
 --- @field gripHold number hold multiplier (0 = never lets go)
 --- @field pullStrength number pull multiplier (> 0)
 --- @field grabReach number reach multiplier (> 0)
+--- @field magnetShut boolean ease doors and drawers shut (off = none of that code runs)
 --- @field debugLogs boolean dev: verbose logs
 --- @field probe boolean dev: probe lines and probe.log
 --- @field probePoses boolean dev: also read hand-pose data during the probe
+--- @field probeMotion boolean dev: also log how doors and drawers move while closing
 --- @field configPath string where config.ini lives
 --- @field status "loaded"|"created"|"missing"
 --- @field warnings string[] player-facing warnings
@@ -35,16 +37,17 @@ local MULTIPLIERS = {
     { key = "grabReach", field = "grabReach", kind = "reach", allowZero = false },
 }
 
---- Dev-only true/false settings (not in the generated file), default off.
+--- True/false settings: magnetShut is for players, the rest are dev only (not
+--- in the generated file).
 --- @type string[]
-local DEV_FLAGS = { "debugLogs", "probe", "probePoses" }
+local FLAGS = { "magnetShut", "debugLogs", "probe", "probePoses", "probeMotion" }
 
 --- Text of the config.ini written on first load. Player settings only.
 --- @type string
 ConfigStore.DEFAULT_TEXT = table.concat({
     "; Smooth Grab Interactions settings",
-    "; Change a number, save, then restart the game (or UE4SS mods).",
-    "; 1 = the game's normal behavior. Bigger numbers = easier.",
+    "; Change a value, save, then restart the game (or UE4SS mods).",
+    "; For the numbers, 1 = the game's normal behavior, bigger = easier.",
     "",
     "; gripHold: how far your hand can move away from a drawer or door handle",
     ";   before it lets go. 2 = twice as far. 0 = never lets go until you",
@@ -57,6 +60,11 @@ ConfigStore.DEFAULT_TEXT = table.concat({
     "; grabReach: how close your hand has to be to the handle to grab it.",
     ";   2 = grabs from twice as far.",
     "grabReach = " .. string.format("%g", Tuning.DEFAULTS.reach),
+    "",
+    "; magnetShut: drawers and doors that are almost closed ease shut, and don't",
+    ";   bounce back open when you shove them. on or off. off = the game's normal",
+    ";   closing; the settings above still work.",
+    "magnetShut = on",
     "",
 }, "\r\n")
 
@@ -92,19 +100,23 @@ end
 
 --- Parse a true/false setting.
 --- @param entry IniEntry the setting's entry
+--- @param default boolean value when empty or unreadable
 --- @param warnings string[] list to append a warning to
---- @return boolean value (false when unreadable)
-local function parseBool(entry, warnings)
+--- @return boolean value
+local function parseBool(entry, default, warnings)
     local v = entry.value:lower()
     if v == "true" or v == "yes" or v == "on" or v == "1" then
         return true
     end
-    if v == "false" or v == "no" or v == "off" or v == "0" or v == "" then
+    if v == "false" or v == "no" or v == "off" or v == "0" then
         return false
     end
+    if v == "" then
+        return default
+    end
     table.insert(warnings, string.format(
-        "config.ini line %d: %s = %q is not true or false; using false", entry.line, entry.key, entry.value))
-    return false
+        "config.ini line %d: %s = %q is not on or off; using %s", entry.line, entry.key, entry.value, default and "on" or "off"))
+    return default
 end
 
 --- The three multipliers of a config, keyed the way Tuning expects.
@@ -123,9 +135,11 @@ function ConfigStore.load()
         gripHold = Tuning.DEFAULTS.hold,
         pullStrength = Tuning.DEFAULTS.pull,
         grabReach = Tuning.DEFAULTS.reach,
+        magnetShut = true,
         debugLogs = false,
         probe = false,
         probePoses = false,
+        probeMotion = false,
         configPath = Paths.configFile(),
         status = "loaded",
         warnings = {},
@@ -153,7 +167,7 @@ function ConfigStore.load()
     for _, m in ipairs(MULTIPLIERS) do
         known[m.key:lower()] = true
     end
-    for _, flag in ipairs(DEV_FLAGS) do
+    for _, flag in ipairs(FLAGS) do
         known[flag:lower()] = true
     end
     for lower, entry in pairs(entries) do
@@ -175,10 +189,10 @@ function ConfigStore.load()
             end
         end
     end
-    for _, flag in ipairs(DEV_FLAGS) do
+    for _, flag in ipairs(FLAGS) do
         local entry = entries[flag:lower()]
         if entry then
-            cfg[flag] = parseBool(entry, cfg.warnings)
+            cfg[flag] = parseBool(entry, cfg[flag], cfg.warnings)
         end
     end
     return cfg
@@ -193,8 +207,10 @@ function ConfigStore.logStatus(cfg)
         Log.always("WARNING: %s", warning)
     end
     Log.debug("config %s: %s", cfg.status, tostring(cfg.configPath))
-    Log.debug("%s, probe=%s, probePoses=%s",
-        Tuning.describe(ConfigStore.multipliers(cfg)), tostring(cfg.probe), tostring(cfg.probePoses))
+    Log.debug("magnetShut=%s", tostring(cfg.magnetShut))
+    Log.debug("%s, probe=%s, probePoses=%s, probeMotion=%s",
+        Tuning.describe(ConfigStore.multipliers(cfg)), tostring(cfg.probe), tostring(cfg.probePoses),
+        tostring(cfg.probeMotion))
 end
 
 return ConfigStore

@@ -4,6 +4,12 @@ All notable changes to Smooth Grab Interactions. Versions follow semver and matc
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-30
+
+- Drawers and cabinet doors now latch: let go when they are almost closed and they close the rest of the way.
+- Shoving a drawer or door shut with an open hand no longer makes it bounce back open.
+- New setting magnetShut in SmoothGrabInteractions\config.ini, on by default. Set magnetShut = off to turn latching off and keep only the grabbing improvements. If your config.ini was made by version 1.0.0, add that line yourself.
+
 ## [1.0.0] - 2026-12-22
 
 - First release. Drawer and cabinet door handles are easy to grab at almost any hand angle, including low drawers and cabinets you used to have to crouch for.
@@ -12,6 +18,19 @@ All notable changes to Smooth Grab Interactions. Versions follow semver and matc
 - Your arm length setting is not changed. Stash chests work as before.
 
 ## Development builds (not released)
+
+### 1.0.3 - 2026-12-24
+
+- Cabinet doors that touch their own frame no longer jitter and pop back open after closing.
+- Drawers and doors latch from a little further open when you let go.
+
+### 1.0.2 - 2026-12-22
+
+- Drawers and doors that are almost closed ease shut, and no longer bounce back open when you shove them. New setting `magnetShut` (0 = off).
+
+### 1.0.1 - 2026-12-22
+
+- Logging-only test build: with the dev setting `probeMotion` on, records how doors and drawers move while closing. No change for players.
 
 ### 0.1.8 - 2026-12-22
 
