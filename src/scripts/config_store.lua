@@ -21,7 +21,7 @@ local ConfigStore = {}
 --- @field gripHold number hold multiplier (0 = never lets go)
 --- @field pullStrength number pull multiplier (> 0)
 --- @field grabReach number reach multiplier (> 0)
---- @field magnetShut boolean ease doors and drawers shut (off = none of that code runs)
+--- @field magnetShut boolean ease doors and drawers shut (false = none of that code runs)
 --- @field debugLogs boolean dev: verbose logs
 --- @field probe boolean dev: probe lines and probe.log
 --- @field probePoses boolean dev: also read hand-pose data during the probe
@@ -66,9 +66,9 @@ local PLAYER_SETTINGS = {
     } },
     { key = "magnetShut", lines = {
         "; magnetShut: drawers and doors that are almost closed ease shut, and don't",
-        ";   bounce back open when you shove them. on or off. off = the game's normal",
-        ";   closing; the grabbing settings still work.",
-        "magnetShut = on",
+        ";   bounce back open when you shove them. true or false. false = the game's",
+        ";   normal closing; the grabbing settings still work.",
+        "magnetShut = true",
     } },
 }
 
@@ -168,7 +168,8 @@ local function appendSettings(path, text, settings)
     return f:close() == true and ok ~= nil
 end
 
---- Parse a true/false setting.
+--- Parse a true/false setting. on/off, yes/no and 1/0 work too: 1.1.0 wrote
+--- "on" and told players to use "off".
 --- @param entry IniEntry the setting's entry
 --- @param default boolean value when empty or unreadable
 --- @param warnings string[] list to append a warning to
@@ -185,7 +186,7 @@ local function parseBool(entry, default, warnings)
         return default
     end
     table.insert(warnings, string.format(
-        "config.ini line %d: %s = %q is not on or off; using %s", entry.line, entry.key, entry.value, default and "on" or "off"))
+        "config.ini line %d: %s = %q is not true or false; using %s", entry.line, entry.key, entry.value, tostring(default)))
     return default
 end
 

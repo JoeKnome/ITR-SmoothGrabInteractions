@@ -48,10 +48,6 @@ local COMPONENT_GRIP_FIELDS = { "Stiffness", "Damping", "BreakDistance", "Primar
 local GRIP_INFO_FIELDS = { "GripID", "GripCollisionType", "bIsSlotGrip", "Stiffness", "Damping", "GripDistance",
     "bColliding", "bIsLerping" }
 
---- FGripOverlap fields of the player's selected grip target.
---- @type string[]
-local OVERLAP_FIELDS = { "ImplementsInterface", "CanBeClimbed", "IsDistanceGrip", "IsSlotGrip", "GeometryType", "PoseNumer" }
-
 --- Most candidate classes reported in one session (keeps the log readable).
 --- @type integer
 local MAX_CANDIDATES = 60
@@ -345,9 +341,11 @@ local function vec(obj, field)
     return v or "?"
 end
 
---- One line of hand state at grip or release: controller distance limits,
---- the player's hand flags, and the overlap grip target of each hand.
---- Property reads only; object names go through Util.name (validity-checked).
+--- Hand state at grip or release: controller distance limits and the player's
+--- hand flags. Plain values only. Never read what the hands point at
+--- (OverlapGrip*, SelectedGripTarget*): a leftover target can be a destroyed
+--- object, and reading that field crashed the game before its validity could
+--- be checked (1.1.1 test build, design.md run 12).
 --- @param controller any UGripMotionControllerComponent (unwrapped, from the hook)
 --- @return nil
 local function handState(controller)
@@ -360,16 +358,7 @@ local function handState(controller)
     if not p then
         return
     end
-    Probe.line("  hands: %s inRight=%s inLeft=%s", fieldsFor(p, PLAYER_HAND_FIELDS),
-        Util.name(Util.try(function() return p.ObjectInRightHand end)),
-        Util.name(Util.try(function() return p.ObjectInLeftHand end)))
-    for _, side in ipairs({ "Right", "Left" }) do
-        local target = Util.try(function() return p["OverlapGrip" .. side] end)
-        if target ~= nil then
-            Probe.line("  overlap %s: object=%s %s", side,
-                Util.name(Util.try(function() return target.Object end)), fieldsFor(target, OVERLAP_FIELDS))
-        end
-    end
+    Probe.line("  hands: %s", fieldsFor(p, PLAYER_HAND_FIELDS))
 end
 
 --- The live UPlayerHandsConfig data asset (not the class default), or nil.
@@ -465,18 +454,6 @@ function Probe.onGrip(actor, className, controller, gripInfo)
 
     local p = player()
     if p then
-        for _, side in ipairs({ "Right", "Left" }) do
-            local target = Util.try(function() return p["SelectedGripTarget" .. side] end)
-            if target ~= nil then
-                local primitive = Util.try(function() return target.OverlapedPrimitive end)
-                local trigger = Util.try(function() return target.TriggerPrimitive end)
-                Probe.line("  selected %s: object=%s primitive=%s trigger=%s %s", side,
-                    Util.name(Util.try(function() return target.Object end)),
-                    Util.isValid(primitive) and Util.name(primitive) or "-",
-                    Util.isValid(trigger) and Util.name(trigger) or "-",
-                    fieldsFor(target, OVERLAP_FIELDS))
-            end
-        end
         Probe.line("  grab spheres: right=%s left=%s", sphereRadius(p, "GrabSphereRight"), sphereRadius(p, "GrabSphereLeft"))
     end
 

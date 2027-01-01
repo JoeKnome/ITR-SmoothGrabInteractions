@@ -1,6 +1,6 @@
 --[[
-  Checks that magnetShut = off means none of the closing code runs: no wake,
-  sleep or player tick hook, no search for the player, and no door is touched.
+  Checks that magnetShut = false means none of the closing code runs: no wake,
+  sleep or frame clock hook, no search for the player, and no door is touched.
   The grip hooks are still registered.
 
   Usage: lua tests/test_magnet_off.lua <src/scripts dir>
@@ -37,6 +37,8 @@ assert(not touched, "off: door not touched")
 -- The same calls do register hooks when it is on, so the checks above mean something.
 Motion.init({ magnetShut = true, probe = false, probeMotion = false })
 Motion.attach("BP_Door_C", PATH)
-assert(#hooks == 2 and searches == 1, "on: wake and sleep hooks, player searched")
+assert(#hooks == 3 and searches == 0, "on: wake, sleep and frame clock hooks")
+Motion.attach("BP_Box_C", PATH:gsub("Door", "Box"))
+assert(#hooks == 5, "second class: the frame clock is hooked once")
 
 print("PASS: magnet off")

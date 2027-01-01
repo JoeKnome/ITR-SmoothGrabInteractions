@@ -137,10 +137,15 @@ eq(mult.hold, 0, "multipliers hold"); eq(mult.pull, 2.5, "multipliers pull"); eq
 for _, off in ipairs({ "off", "false", "no", "0" }) do
     eq(loadText("magnetShut = " .. off .. "\n").magnetShut, false, "magnet " .. off)
 end
+for _, on in ipairs({ "true", "on", "yes", "1", "On" }) do
+    cfg = loadText("magnetShut = " .. on .. "\n")
+    assert(cfg.magnetShut and #cfg.warnings == 0, "magnet " .. on)
+end
 eq(loadText("gripHold = 2\n").magnetShut, true, "config.ini from before magnetShut: on")
 eq(loadText("magnetShut =\n").magnetShut, true, "magnet empty: on")
 cfg = loadText("magnetShut = maybe\n")
 assert(cfg.magnetShut == true and warned(cfg, "maybe"), "bad magnetShut warns and stays on")
+assert(warned(cfg, "not true or false; using true"), "warning names the standard values")
 
 --- What config.ini holds now.
 --- @return string
@@ -162,7 +167,7 @@ eq(#cfg.warnings, 0, "1.0.0 file: no warnings")
 assert(cfg.gripHold == 7 and cfg.pullStrength == 1.5 and cfg.grabReach == 3 and cfg.magnetShut, "1.0.0 file: values kept")
 local upgraded = onDisk()
 eq(upgraded:sub(1, #V100), V100, "1.0.0 file: existing text untouched")
-assert(upgraded:find("\r\n\r\n; magnetShut:", 1, true) and upgraded:find("\r\nmagnetShut = on\r\n$"), "setting added with its comment")
+assert(upgraded:find("\r\n\r\n; magnetShut:", 1, true) and upgraded:find("\r\nmagnetShut = true\r\n$"), "setting added with its comment")
 assert(not upgraded:gsub("\r\n", ""):find("[\r\n]"), "one kind of line ending")
 for _, flag in ipairs({ "probe", "debugLogs" }) do
     assert(not upgraded:find(flag, 1, true), "dev flag not added: " .. flag)

@@ -1,14 +1,19 @@
 --[[
   Watches doors and drawers while they move. Two uses:
-    magnet (magnetShut on): helps one that nobody holds to close without
+    magnet (magnetShut true): helps one that nobody holds to close without
       bouncing back open; the decision is in magnet_rule.lua.
     trace (dev only, probe and probeMotion): logs the movement to probe.log.
 
   Hooks, all post-callbacks:
     StaticMesh wake event (door, drawer)  -> watch it
     StaticMesh sleep event (door, drawer) -> stop watching, write the trace
-    ReceiveTick (player)                  -> look at every watched one
-  With magnetShut off (and no trace) none of these are registered, and nothing
+    SettingsManager:GetArmLength          -> look at every watched one
+  GetArmLength is only a frame clock: the player Blueprint calls it three times
+  in every tick. Its own ReceiveTick can't be used, because UE4SS 3.0.1 runs
+  only the first hook registered on a Blueprint function, across all mods, and
+  LootMap hooks that one too (1.1.0 never latched next to it). Hooks on native
+  functions are separate per mod.
+  With magnetShut false (and no trace) none of these are registered, and nothing
   here runs or touches a door or drawer.
   The per-frame callback returns at once when nothing moves. Trace samples are
   kept in memory and written once at the end, so logging doesn't disturb the
@@ -32,8 +37,8 @@ local Motion = {}
 local WAKE = "BndEvt__StaticMesh_K2Node_ComponentBoundEvent_1_ComponentWakeSignature__DelegateSignature"
 local SLEEP = "BndEvt__StaticMesh_K2Node_ComponentBoundEvent_2_ComponentSleepSignature__DelegateSignature"
 
---- Player class whose tick drives the sampling.
-local PLAYER_CLASS = "BP_PRPlayerCharacter_IKv4_C"
+--- Native function the player Blueprint calls every tick (see the top).
+local CLOCK = "/Script/IntoTheRadius.SettingsManager:GetArmLength"
 
 --- Most actors traced at once (furniture wakes in bulk when it streams in).
 --- @type integer
@@ -69,7 +74,6 @@ local CONSTRAINT_PATHS = {
 --- @field t number seconds since the trace started
 --- @field free number seconds since it was last held
 --- @field held boolean whether a hand holds it
---- @field owner any|nil key of the player whose tick sampled it first
 
 --- True when movement is traced to probe.log.
 --- @type boolean
@@ -79,13 +83,20 @@ local tracing = false
 --- @type boolean
 local magnetOn = false
 
---- Seconds between searches for the player while its tick isn't hooked.
---- @type number
-local RETRY_SECONDS = 1
+--- Static function libraries, or nil: frame number and frame time.
+--- @type fun(): any|nil
+local kismet = Util.cached(function()
+    return Util.try(function() return StaticFindObject("/Script/Engine.Default__KismetSystemLibrary") end)
+end)
 
---- os.clock() of the last search for the player.
---- @type number|nil
-local lastSearch = nil
+--- @type fun(): any|nil
+local gameplay = Util.cached(function()
+    return Util.try(function() return StaticFindObject("/Script/Engine.Default__GameplayStatics") end)
+end)
+
+--- Number of the last frame handled.
+--- @type integer|nil
+local lastFrame = nil
 
 --- FName "None" for the bone parameter, made on first use.
 --- @type any|nil
@@ -110,9 +121,13 @@ local costTicks = 0
 --- @type number
 local costSeconds = 0
 
---- Whether the player tick hook was registered.
+--- Whether the frame clock was hooked.
 --- @type boolean
-local tickHooked = false
+local clockHooked = false
+
+--- Whether the clock's first frame was logged.
+--- @type boolean
+local clockSeen = false
 
 --- Classes whose constraint was logged.
 --- @type table<string, boolean>
@@ -369,55 +384,80 @@ local function start(actor, className, mark)
             end
         end
         traced[key] = { actor = actor, className = className, mesh = mesh, home = home, constraint = constraint,
-            trace = tracing and MotionTrace.new() or nil, rule = rule, side = 1, t = 0, free = 0, held = false,
-            owner = nil }
+            trace = tracing and MotionTrace.new() or nil, rule = rule, side = 1, t = 0, free = 0, held = false }
         tracedCount = tracedCount + 1
     end
     sample(key, mark)
     return traced[key] and key or nil
 end
 
---- Player tick: advance every trace and take a sample.
---- @param context any RemoteUnrealParam for the player
---- @param deltaSeconds any RemoteUnrealParam, float
+--- Seconds since the previous frame, or nil when they can't be read or this
+--- frame was handled already (the clock fires several times per frame).
+--- @return number|nil
+local function newFrame()
+    local k, g = kismet(), gameplay()
+    local number = k and Util.try(function() return k:GetFrameCount() end)
+    if type(number) ~= "number" or number == lastFrame or g == nil then
+        return nil
+    end
+    for key, e in pairs(traced) do
+        if not Util.isValid(e.actor) then
+            drop(key)
+        else
+            local dt = Util.try(function() return g:GetWorldDeltaSeconds(e.actor) end)
+            if type(dt) == "number" then
+                lastFrame = number
+                return dt
+            end
+        end
+    end
+    return nil
+end
+
+--- Frame clock: advance every watched actor and take a sample. Returns
+--- nothing, so the value the game asked for is left as it is.
 --- @return nil
-local function onTick(context, deltaSeconds)
+local function onFrame()
     if tracedCount == 0 then
         return
     end
-    local dt = Util.unwrap(deltaSeconds)
-    local owner = Util.key(Util.unwrap(context))
-    if type(dt) ~= "number" or owner == nil then
+    local began = tracing and os.clock() or 0
+    local dt = newFrame()
+    if dt == nil then
         return
     end
-    local began = tracing and os.clock() or 0
+    if not clockSeen then
+        clockSeen = true
+        Log.debug("frame clock runs")
+        Probe.line("frame clock runs: dt=%s", Util.fmt(dt))
+    end
     local keys = {}
     for key in pairs(traced) do
         table.insert(keys, key)
     end
     for _, key in ipairs(keys) do
         local e = traced[key]
-        e.owner = e.owner or owner
-        if e.owner ~= owner then
-            -- A level change replaced the player: these actors are gone too,
-            -- so forget them without touching them.
-            drop(key)
-        else
-            e.t = e.t + dt
-            e.free = e.held and 0 or e.free + dt
-            local gap, at = sample(key, nil)
-            if gap ~= nil and e.rule ~= nil then
-                magnet(key, e, gap, at, dt)
-            end
-            if e.free > MAX_FREE_SECONDS then
-                finish(key, "still awake")
-            end
+        e.t = e.t + dt
+        e.free = e.held and 0 or e.free + dt
+        local gap, at = sample(key, nil)
+        if gap ~= nil and e.rule ~= nil then
+            magnet(key, e, gap, at, dt)
+        end
+        if e.free > MAX_FREE_SECONDS then
+            finish(key, "still awake")
         end
     end
     if tracing then
         costTicks = costTicks + 1
         costSeconds = costSeconds + (os.clock() - began)
     end
+end
+
+--- A new world replaces the old one and its doors and drawers: forget them
+--- without touching them.
+--- @return nil
+local function onNewWorld()
+    traced, tracedCount, shutAt = {}, 0, {}
 end
 
 --- Register one hook and log the result.
@@ -431,27 +471,16 @@ local function hook(path, callback)
     return ok
 end
 
---- Hook the player's tick, once, from the live player's class path. Until
---- there is a player it searches at most once per RETRY_SECONDS, because a
---- search is slow (about 16 ms).
+--- Hook the frame clock and level loads, once. Not the LoadMap callbacks:
+--- like Blueprint hooks, they only run for the first mod that registers one.
 --- @return nil
-local function hookTick()
-    if tickHooked then
+local function hookClock()
+    if clockHooked then
         return
     end
-    local now = os.clock()
-    if lastSearch ~= nil and now - lastSearch < RETRY_SECONDS then
-        return
-    end
-    lastSearch = now
-    local player = Util.try(function() return FindFirstOf(PLAYER_CLASS) end)
-    if not Util.isValid(player) then
-        return
-    end
-    local path = (Util.classFullName(player) or ""):match("%s(/.+)$")
-    if path then
-        tickHooked = hook(path .. ":ReceiveTick", onTick)
-    end
+    clockHooked = hook(CLOCK, onFrame)
+    local ok, err = pcall(function() RegisterInitGameStatePostHook(onNewWorld) end)
+    Log.debug("motion level load callback: %s", ok and "ok" or tostring(err))
 end
 
 --- A hand grabbed a door or drawer: trace it and mark the moment.
@@ -462,7 +491,6 @@ function Motion.onGrip(actor, className)
     if not enabled() then
         return
     end
-    hookTick()
     local key = start(actor, className, "grip")
     if key ~= nil then
         traced[key].held = true
@@ -486,7 +514,7 @@ function Motion.onRelease(actor)
 end
 
 --- Hook the wake and sleep events of a door or drawer class. Call on the game
---- thread once the class is loaded; tries the player tick each time.
+--- thread once the class is loaded. The first call also hooks the frame clock.
 --- @param className string target class
 --- @param classPath string its "/Game/..." path
 --- @return nil
@@ -494,16 +522,13 @@ function Motion.attach(className, classPath)
     if not enabled() then
         return
     end
-    hookTick()
+    hookClock()
     hook(classPath .. ":" .. WAKE, function(context)
         local actor = Util.unwrap(context)
         if not Util.isValid(actor) then
             return
         end
-        hookTick()
-        if tickHooked then
-            start(actor, className, "wake")
-        end
+        start(actor, className, "wake")
     end)
     hook(classPath .. ":" .. SLEEP, function(context)
         local key = Util.key(Util.unwrap(context))

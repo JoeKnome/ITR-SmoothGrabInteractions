@@ -13,6 +13,6 @@ The mod creates `config.ini` in its folder the first time it loads. Change a val
 - `gripHold`: how far your hand can move from the handle before it lets go. Default 2. 0 means it never lets go until you release the grip button.
 - `pullStrength`: how strongly your hand pulls the drawer or door. Default 4.
 - `grabReach`: how close your hand has to be to the handle to grab it. Default 2.
-- `magnetShut`: `on` or `off`. Drawers and doors that are almost closed close the rest of the way, and don't bounce back open when you shove them. Default on. `off` turns this off completely and keeps the grabbing improvements.
+- `magnetShut`: `true` or `false`. Drawers and doors that are almost closed close the rest of the way, and don't bounce back open when you shove them. Default true. `false` turns this off completely and keeps the grabbing improvements.
 
 Updates keep your `config.ini` and add any new settings to it.

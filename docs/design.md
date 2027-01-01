@@ -1,6 +1,6 @@
 # Smooth Grab Interactions — design
 
-Status: **1.1.0** adds magnet shut (§6). 1.0.0 released 2026-12-22 ([Nexus](https://www.nexusmods.com/intotheradiusvr/mods/617)), checked in game (runs 7 and 8). Grip tuning plus switching off the game's arm-length check while a handle is held (§3, run 6). Spec: `docs/superpowers/specs/2026-12-21-smooth-grab-interactions.md`. Plan: `docs/superpowers/plans/2026-12-21-smooth-grab-interactions.md`.
+Status: **1.1.1** (checked in game, runs 12 and 13) makes magnet shut work next to LootMap (§6). 1.1.0 added magnet shut. 1.0.0 released 2026-12-22 ([Nexus](https://www.nexusmods.com/intotheradiusvr/mods/617)), checked in game (runs 7 and 8). Grip tuning plus switching off the game's arm-length check while a handle is held (§3, run 6). Spec: `docs/superpowers/specs/2026-12-21-smooth-grab-interactions.md`. Plan: `docs/superpowers/plans/2026-12-21-smooth-grab-interactions.md`.
 Scope: Into the Radius 1 (2.7, UE 4.27), UE4SS 3.0.1 Lua mod. Furniture drawers and cabinet doors (the "special pose" handle grabs). Stash chests are out of scope: their grip is already easy.
 
 ## 1. Goal
@@ -252,3 +252,26 @@ Joey: everything worked and felt right, no strange forces: the desk door of run 
 - Harmless leftovers: one archive cabinet drawer rests at 0.62 cm, just outside the 0.5 cm limit, so the magnet nudges it for 0.6 s and gives up; it looks shut. Twice a hard shove drove the desk door past its frame (up to 48 degrees inward) before it came back and shut; the magnet only sets speeds up to 150 degrees/s, so that force came from the hand and the game's physics.
 
 v1.1.0: `magnetShut` is on or off (Joey). It was a number that also scaled the zone. The latching limits are the ones tested here. Off is covered by `tests/test_magnet_off.lua`, not checked in game.
+
+### 1.1.0 next to LootMap, and the 1.1.1 fix (2027-01-01)
+
+Joey: 1.1.0 from Nexus didn't latch. Installed files matched the release, and the log showed the setting read as on and no errors.
+
+- **Cause** (from the log and the source; run 12 supports it): UE4SS `c62ada0` keeps one entry per `RegisterHook` on a Blueprint function, but its dispatcher (`script_hook` / `find_function_hook_data` in `LuaMod.cpp`) runs only the first match. LootMap 2.0.1+ hooks the player's `ReceiveTick` and registered 23 s earlier, so the magnet's per-frame callback never ran. Run 11 passed because LootMap 2.0.1 didn't exist yet. Upstream fixed it later (UE4SS #1143).
+- The LoadMap callbacks return after the first one too; the InitGameState callbacks run all.
+- **Fix:** the frame clock is a hook on the native `SettingsManager:GetArmLength`. Native hooks are kept per mod. The player Blueprint calls it three times in every `ReceiveTick` (offsets 27982, 28185, 28388; same in Six Mag Pouches), so `GetFrameCount` limits the work to once per frame and `GetWorldDeltaSeconds` gives the frame time. Both are only called while something is being watched. The player no longer has to be searched for. Level changes are seen through `RegisterInitGameStatePostHook`.
+- `tests/test_hooks.lua` now fakes the first-one-wins rule, with another mod already on the player's tick; 1.1.0 fails it.
+- To confirm in game, with LootMap enabled: doors and drawers latch, `probe.log` has `frame clock runs`, and the cost line stays around run 11's.
+
+### Run 12 (v1.1.1 test build with LootMap 2.1.0, 2027-01-01): latching works, the probe crashed the game
+
+Joey: every step worked (shoves, near-closed releases, ajar stays ajar, LootMap's map and B button). Then the game crashed on grabbing a drawer. Logs and minidump: `_scratch\crash-1.1.1` on Joey's PC.
+
+- **The fix works, which also supports the cause above:** with LootMap enabled, the shoved doors show `[slow]`, `[shut]` and `[sleep]` again and end at 0.06 and 0.17 degrees. Cost 0.09 to 0.11 ms per frame with tracing (run 11: 0.046).
+- **Crash:** `EXCEPTION_ACCESS_VIOLATION` in a memory copy called by UE4SS. Both logs end at the probe's `overlap Right` line. `overlap Left` follows at once on every other grip, so it crashed reading the left hand's `OverlapGripLeft`. Most likely its `Object` still pointed at a destroyed object, which UE4SS reads while fetching the field, before a validity check is possible (inferred: the minidump has no symbols).
+- **Only with `probe = true`.** Players don't have that; 1.0.0 and 1.1.0 contain the same probe code but never run it. The probe no longer reads `OverlapGrip*`, `SelectedGripTarget*` or the held objects; they answered runs 3 to 5 and nothing needs them now. `tests/test_hooks.lua` fails if they are read.
+- To confirm in game: repeated drawer and door grabs, with the probe off as players have it, and no crash.
+
+### Run 13 (v1.1.1, 992b6f5, probe off as players have it, 2027-01-01): works
+
+Joey: "All tests look good" (about 10 drawers and 10 doors with both hands, shoves, LootMap enabled, no crash). The installed `config.ini` still said `magnetShut = on`. `magnetShut = false` is still only covered by `tests/test_magnet_off.lua`.

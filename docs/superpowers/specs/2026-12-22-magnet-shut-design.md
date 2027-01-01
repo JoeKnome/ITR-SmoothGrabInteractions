@@ -14,4 +14,4 @@
 - Never while held, `Locked` or `Broken`; never when it's moving open; one that rests ajar is left alone.
 - Only velocities and sleep are set. No teleports, so contents can still block it.
 - Doors: `SwingOffset` set to 0 when first watched (design.md section 6).
-- Setting `magnetShut`: on or off, default on (Joey, 2026-12-30: a way out if it misbehaves on someone's setup). Off registers none of the wake, sleep and player tick hooks and never touches a door or drawer; only the grip improvements run. A `config.ini` from 1.0.0 has no such line; the mod adds it on load.
+- Setting `magnetShut`: true or false, default true; on/off still accepted (1.1.0 used those) (Joey, 2026-12-30: a way out if it misbehaves on someone's setup). False registers none of the wake, sleep and frame clock hooks and never touches a door or drawer; only the grip improvements run. A `config.ini` from 1.0.0 has no such line; the mod adds it on load.

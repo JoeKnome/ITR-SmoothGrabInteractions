@@ -113,16 +113,27 @@ local nullObj = setmetatable({ __invalid = true }, {
     end,
 })
 
+-- A grip target the player no longer uses can still point at a destroyed
+-- object. Just reading that field crashed the game (1.1.1 test build, before
+-- any validity check can run), so here any read of it is recorded.
+local staleReads = {}
+--- A fake FGripOverlap whose object fields must not be read.
+--- @return table
+local function staleTarget()
+    return setmetatable({ IsSlotGrip = false }, { __index = function(_, k)
+        table.insert(staleReads, k)
+        return nullObj
+    end })
+end
+
 -- The player, with the left hand empty (its grip target holds a null object).
 local playerClass = class("BP_PRPlayerCharacter_IKv4_C", "/Game/ITR/BPs/Player/BP_P.BP_P_C", nil)
 local player = {
     GetClass = function() return playerClass end, GetAddress = function() return 5 end,
-    SelectedGripTargetRight = { Object = nil, IsSlotGrip = true, GeometryType = 0, PoseNumer = 0 },
-    SelectedGripTargetLeft = { Object = nullObj, OverlapedPrimitive = nullObj, TriggerPrimitive = nullObj, IsSlotGrip = false },
+    SelectedGripTargetRight = staleTarget(), SelectedGripTargetLeft = staleTarget(),
     GrabSphereRight = { SphereRadius = 8 },
     GrabSphereLeft = nullObj,
-    OverlapGripRight = { Object = nil, IsSlotGrip = true, GeometryType = 0, PoseNumer = 2 },
-    OverlapGripLeft = { Object = nullObj, IsSlotGrip = false },
+    OverlapGripRight = staleTarget(), OverlapGripLeft = staleTarget(),
     RightHandStick = false, RGripPressed = true, HandPoseRight = 20,
     ObjectInLeftHand = nullObj,
 }
@@ -147,16 +158,40 @@ local settings = { arm = 55.03,
     GetFullName = function() return "SettingsManager /Engine/Transient.SettingsManager_0" end }
 settings.GetArmLength = function(self) return self.arm end
 settings.SetArmLength = function(self, v) self.arm = v end
+local statics
+-- Frame clock: the frame number and the seconds since the last one.
+local frame = 100
+ksl.GetFrameCount = function() return frame end
+statics = { GetWorldDeltaSeconds = function(_, ctx)
+    assert(type(ctx) == "table" and not ctx.__invalid, "frame time needs a valid world context")
+    return 0.011
+end }
 local playerController = { GetFName = function() return fname("PC") end }
 function StaticFindObject(path)
     if path == "/Script/Engine.Default__KismetSystemLibrary" then return ksl end
+    if path == "/Script/Engine.Default__GameplayStatics" then return statics end
     return nil
 end
 
 -- Fake UE4SS globals.
 local watchers, hooks, delayed, levelDoors = {}, {}, {}, {}
 function NotifyOnNewObject(cls, fn) watchers[cls] = fn end
-function RegisterHook(path, fn) hooks[path] = fn end
+-- As on UE4SS 3.0.1: of several hooks on one Blueprint function only the first
+-- registered ever runs, across all mods, and the others fail silently. Hooks on
+-- native (/Script/) functions are separate per mod.
+function RegisterHook(path, fn)
+    if path:find("^/Game/") and hooks[path] then return end
+    hooks[path] = fn
+end
+-- LootMap hooks the player's tick first.
+local PLAYER_TICK = "/Game/ITR/BPs/Player/BP_P.BP_P_C:ReceiveTick"
+local function otherModsTick() end
+RegisterHook(PLAYER_TICK, otherModsTick)
+-- Level-load callbacks: LoadMap ones also only run for the first registrant.
+local newWorld = {}
+function RegisterInitGameStatePostHook(fn) table.insert(newWorld, fn) end
+function RegisterLoadMapPreHook() error("only the first mod's callback runs") end
+RegisterLoadMapPostHook = RegisterLoadMapPreHook
 function ExecuteWithDelay(_, fn) table.insert(delayed, fn) end
 function ExecuteInGameThread(fn) fn() end
 function FName(s) return fname(s) end
@@ -229,9 +264,7 @@ assert(d2.VRGripInterfaceSettings.ConstraintStiffness == 3000, "BeginPlay tuned 
 local controller = { GetFName = function() return fname("MC_Right") end, GetAddress = function() return 77 end,
     MaxHandDistanceInGrip = 30,
     bCanUseDistanceHandLimits = true, LastGripRootLocation = { X = 1, Y = 2, Z = 3 } }
-player.SelectedGripTargetRight.Object = d2
 local gi = { GripID = 1, GripCollisionType = 2, bIsSlotGrip = true, Stiffness = 3000, Damping = 400, GripDistance = 2.5 }
-player.OverlapGripRight.Object = d2
 hooks[base .. "OnGrip"](param(d2), param(controller), param(gi))
 assert(cvarOn == true, "grip switched the arm-length check off (cvar on)")
 -- Interact pressed while holding: the game saves a new arm length.
@@ -251,14 +284,12 @@ assert(log:find("describe BP_Door_C", 1, true), "probe described the class")
 assert(log:find("tuned BP_Door_C", 1, true), "probe logged tuning")
 assert(log:find("grip BP_Door_C", 1, true), "probe logged the grip")
 assert(log:find("release BP_Door_C", 1, true) and log:find("rot 0.0/45.0/0.0", 1, true), "probe logged the release and rotation")
-assert(log:find("selected Left: object=? primitive=- trigger=-", 1, true), "empty hand logged without touching its null target")
+assert(#staleReads == 0, "the probe read a grip target that may be destroyed: " .. table.concat(staleReads, ","))
 assert(log:find("grab spheres: right=8 left=?", 1, true), "null grab sphere not read")
 assert(log:find("actor has primary pose: true", 1, true), "pose check logged")
 assert(poseStructCalls == 0, "GetHandsPoseForObject was called (crashes the game)")
 assert(log:find("controller: MaxHandDistanceInGrip=30 bCanUseDistanceHandLimits=true LastGripRootLocation=1.0/2.0/3.0", 1, true), "controller limits logged")
 assert(log:find("RGripPressed=true", 1, true) and log:find("HandPoseRight=20", 1, true), "hand flags logged")
-assert(log:find("overlap Right: object=BP_Door_C", 1, true), "overlap target logged")
-assert(log:find("overlap Left: object=? ", 1, true), "null overlap target not touched")
 assert(log:find("release info: GripID=1", 1, true), "release grip info logged")
 assert(log:find("arm switch on: cvar=true armLength=55.03", 1, true), "arm switch on logged")
 assert(log:find("arm switch off: cvar=false armLength 41 -> 55.03 (restored)", 1, true), "arm switch off logged")
@@ -283,24 +314,33 @@ hooks[base .. "OnGripRelease"](param(d2), param(fresh), param(gi), param(false))
 assert(cvarOn == false, "its release switches off (no stale holder left)")
 assert((searches["SettingsManager"] or 0) <= 1, "SettingsManager searched once, then cached: " .. tostring(searches["SettingsManager"]))
 assert((searches["PlayerController"] or 0) <= 1, "PlayerController searched once, then cached: " .. tostring(searches["PlayerController"]))
--- One search by the probe (cached) and one by the movement logger at attach.
-assert((searches["BP_PRPlayerCharacter_IKv4_C"] or 0) <= 2, "player searched per grip: " .. tostring(searches["BP_PRPlayerCharacter_IKv4_C"]))
+-- One search by the probe (cached).
+assert((searches["BP_PRPlayerCharacter_IKv4_C"] or 0) <= 1, "player searched per grip: " .. tostring(searches["BP_PRPlayerCharacter_IKv4_C"]))
 assert(#missingCalls == 0, "called a function the component doesn't have: " .. table.concat(missingCalls, ","))
 assert(#nullTouched == 0, "a null object was touched: " .. table.concat(nullTouched, ","))
 
 -- Movement logger: wake, shove shut, rebound, sleep.
 local wake = base .. "BndEvt__StaticMesh_K2Node_ComponentBoundEvent_1_ComponentWakeSignature__DelegateSignature"
 local sleep = base .. "BndEvt__StaticMesh_K2Node_ComponentBoundEvent_2_ComponentSleepSignature__DelegateSignature"
-local tick = hooks["/Game/ITR/BPs/Player/BP_P.BP_P_C:ReceiveTick"]
-assert(hooks[wake] and hooks[sleep] and tick, "motion hooks registered from live class paths")
---- Set a door's yaw and run one player tick.
+local clock = hooks["/Script/IntoTheRadius.SettingsManager:GetArmLength"]
+assert(hooks[wake] and hooks[sleep], "motion hooks registered from live class paths")
+assert(clock, "per-frame work runs off a native function, so another mod's player tick hook can't block it")
+assert(hooks[PLAYER_TICK] == otherModsTick, "the other mod's player tick hook is left alone")
+--- One frame: the player's tick reads the arm length three times.
+--- @return nil
+local function tick()
+    frame = frame + 1
+    for _ = 1, 3 do
+        assert(clock(param(settings)) == nil, "the arm length the game reads is not changed")
+    end
+end
+--- Set a door's yaw and run one frame.
 --- @param d table fake door
 --- @param yaw number
---- @param who table|nil ticking player
 --- @return nil
-local function step(d, yaw, who)
+local function step(d, yaw)
     d.StaticMesh.RelativeRotation.Yaw = yaw
-    tick(param(who or player), param(0.011))
+    tick()
 end
 --- Current probe.log text.
 --- @return string
@@ -323,14 +363,28 @@ local size = #probeLog()
 local d4 = door()
 hooks[wake](param(d4)); step(d4, 0); hooks[sleep](param(d4))
 assert(#probeLog() == size, "no trace for a door that didn't move")
--- After a level change (a new player ticks), old actors are not touched.
+-- After a level change, old actors are not touched.
 local d5 = door()
 hooks[wake](param(d5)); step(d5, 1)
 local touched = false
 d5.StaticMesh.K2_GetComponentRotation = function() touched = true return { Yaw = 0 } end
-tick(param({ GetAddress = function() return 6 end }), param(0.011))
-tick(param(player), param(0.011))
+assert(#newWorld == 1, "told about new levels")
+newWorld[1]()
+tick(); tick()
 assert(not touched, "traces from the previous level dropped untouched")
+-- Doors destroyed while watched (a zone streamed out) make room for new ones.
+for _ = 1, 8 do
+    local lost = door()
+    hooks[wake](param(lost))
+    lost.__invalid = true
+end
+tick()
+local d8 = door()
+d8.StaticMesh.RelativeRotation.Yaw = 20
+hooks[wake](param(d8)); step(d8, 9)
+size = #probeLog()
+hooks[sleep](param(d8))
+assert(#probeLog() > size, "a door is watched after 8 destroyed ones")
 -- Magnet: a shoved door is slowed for the hit, in the closing direction.
 local d6 = door()
 local set = {}

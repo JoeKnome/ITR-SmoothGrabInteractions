@@ -4,6 +4,11 @@ All notable changes to Smooth Grab Interactions. Versions follow semver and matc
 
 ## [Unreleased]
 
+## [1.1.1] - 2027-01-01
+
+- Fixed drawers and doors not latching shut when LootMap 2.0.1 or newer is also installed.
+- magnetShut in config.ini now uses true and false. on and off still work, so you don't have to change anything.
+
 ## [1.1.0] - 2026-12-30
 
 - Drawers and cabinet doors now latch: let go when they are almost closed and they close the rest of the way.
